@@ -33,14 +33,14 @@ class HasOnlyOneUserAgentSourceValidatorTest {
 	static Stream<Arguments> shouldBeValid() {
 		return Stream.of(
 				Instancio.of(UserAgentProperties.class)
-						.ignore(field(UserAgentProperties::getValue))
+						.ignore(field(UserAgentProperties::getFixed))
 						.ignore(field(UserAgentProperties::getRotation))
 						.create(),
 				Instancio.of(UserAgentProperties.class)
 						.ignore(field(UserAgentProperties::getRotation))
 						.create(),
 				Instancio.of(UserAgentProperties.class)
-						.ignore(field(UserAgentProperties::getValue))
+						.ignore(field(UserAgentProperties::getFixed))
 						.create()
 		).map(Arguments::of);
 	}

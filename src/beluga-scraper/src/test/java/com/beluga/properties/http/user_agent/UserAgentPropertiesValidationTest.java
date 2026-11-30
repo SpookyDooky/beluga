@@ -20,7 +20,7 @@ import static org.instancio.Select.field;
 
 /**
  * Validates {@link UserAgentProperties} with a real Bean Validation provider, covering the only-one-source rule and the
- * constraints of the rotation.
+ * constraints of the fixed user agent and the rotation.
  */
 class UserAgentPropertiesValidationTest {
 
@@ -44,7 +44,7 @@ class UserAgentPropertiesValidationTest {
 	@Test
 	void shouldBeValidWhenNothingIsConfigured() {
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
-				.ignore(field(UserAgentProperties::getValue))
+				.ignore(field(UserAgentProperties::getFixed))
 				.ignore(field(UserAgentProperties::getRotation))
 				.create();
 
@@ -52,7 +52,7 @@ class UserAgentPropertiesValidationTest {
 	}
 
 	@Test
-	void shouldBeValidWhenOnlyValueIsConfigured() {
+	void shouldBeValidWhenOnlyFixedIsConfigured() {
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
 				.ignore(field(UserAgentProperties::getRotation))
 				.create();
@@ -64,7 +64,7 @@ class UserAgentPropertiesValidationTest {
 	void shouldBeValidWhenOnlyRotationIsConfigured() throws IOException {
 		final Path file = Files.writeString(directory.resolve("user-agents.txt"), "Agent/1.0\n");
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
-				.ignore(field(UserAgentProperties::getValue))
+				.ignore(field(UserAgentProperties::getFixed))
 				.set(field(UserAgentRotationProperties::getFile), file.toString())
 				.create();
 
@@ -72,7 +72,7 @@ class UserAgentPropertiesValidationTest {
 	}
 
 	@Test
-	void shouldRejectWhenValueAndRotationAreConfigured() throws IOException {
+	void shouldRejectWhenFixedAndRotationAreConfigured() throws IOException {
 		final Path file = Files.writeString(directory.resolve("user-agents.txt"), "Agent/1.0\n");
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
 				.set(field(UserAgentRotationProperties::getFile), file.toString())
@@ -83,13 +83,41 @@ class UserAgentPropertiesValidationTest {
 		assertThat(violations)
 				.singleElement()
 				.extracting(ConstraintViolation::getMessage)
-				.isEqualTo("Only one of value and rotation can be configured for the user agent");
+				.isEqualTo("Only one of fixed and rotation can be configured for the user agent");
+	}
+
+	@Test
+	void shouldRejectBlankFixedValue() {
+		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
+				.ignore(field(UserAgentProperties::getRotation))
+				.set(field(FixedUserAgentProperties::getValue), " ")
+				.create();
+
+		final Set<ConstraintViolation<UserAgentProperties>> violations = validator.validate(properties);
+
+		assertThat(violations)
+				.extracting(violation -> violation.getPropertyPath().toString())
+				.containsExactly("fixed.value");
+	}
+
+	@Test
+	void shouldRejectMissingFixedValue() {
+		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
+				.ignore(field(UserAgentProperties::getRotation))
+				.ignore(field(FixedUserAgentProperties::getValue))
+				.create();
+
+		final Set<ConstraintViolation<UserAgentProperties>> violations = validator.validate(properties);
+
+		assertThat(violations)
+				.extracting(violation -> violation.getPropertyPath().toString())
+				.containsExactly("fixed.value");
 	}
 
 	@Test
 	void shouldRejectBlankRotationFile() {
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
-				.ignore(field(UserAgentProperties::getValue))
+				.ignore(field(UserAgentProperties::getFixed))
 				.set(field(UserAgentRotationProperties::getFile), " ")
 				.create();
 
@@ -104,7 +132,7 @@ class UserAgentPropertiesValidationTest {
 	void shouldRejectMissingRotationFile() {
 		final Path file = directory.resolve("missing.txt");
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
-				.ignore(field(UserAgentProperties::getValue))
+				.ignore(field(UserAgentProperties::getFixed))
 				.set(field(UserAgentRotationProperties::getFile), file.toString())
 				.create();
 
@@ -122,7 +150,7 @@ class UserAgentPropertiesValidationTest {
 	void shouldRejectEmptyRotationFile() throws IOException {
 		final Path file = Files.writeString(directory.resolve("user-agents.txt"), "\n  \n");
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
-				.ignore(field(UserAgentProperties::getValue))
+				.ignore(field(UserAgentProperties::getFixed))
 				.set(field(UserAgentRotationProperties::getFile), file.toString())
 				.create();
 
@@ -140,7 +168,7 @@ class UserAgentPropertiesValidationTest {
 	void shouldRejectMissingRotationStrategy() throws IOException {
 		final Path file = Files.writeString(directory.resolve("user-agents.txt"), "Agent/1.0\n");
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
-				.ignore(field(UserAgentProperties::getValue))
+				.ignore(field(UserAgentProperties::getFixed))
 				.set(field(UserAgentRotationProperties::getFile), file.toString())
 				.set(field(UserAgentRotationProperties::getStrategy), null)
 				.create();

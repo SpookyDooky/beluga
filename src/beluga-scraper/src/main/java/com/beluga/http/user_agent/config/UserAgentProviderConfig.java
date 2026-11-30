@@ -30,8 +30,8 @@ public class UserAgentProviderConfig {
             return new FixedUserAgentProvider(DEFAULT_USER_AGENT);
         }
 
-        if (userAgentProperties.getValue() != null) {
-            return new FixedUserAgentProvider(userAgentProperties.getValue());
+        if (userAgentProperties.getFixed() != null) {
+            return new FixedUserAgentProvider(userAgentProperties.getFixed().getValue());
         }
 
         final UserAgentRotationProperties rotationProperties = userAgentProperties.getRotation();
@@ -45,7 +45,7 @@ public class UserAgentProviderConfig {
 
     private boolean hasCustomUserAgentConfiguration(final UserAgentProperties userAgentProperties) {
         return userAgentProperties != null &&
-                (userAgentProperties.getValue() != null || userAgentProperties.getRotation() != null);
+                (userAgentProperties.getFixed() != null || userAgentProperties.getRotation() != null);
     }
 
     /**

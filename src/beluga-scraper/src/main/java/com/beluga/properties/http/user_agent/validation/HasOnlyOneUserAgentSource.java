@@ -13,7 +13,7 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
 @Retention(RUNTIME)
 @Constraint(validatedBy = HasOnlyOneUserAgentSourceValidator.class)
 public @interface HasOnlyOneUserAgentSource {
-	String message() default "Only one of value and rotation can be configured for the user agent";
+	String message() default "Only one of fixed and rotation can be configured for the user agent";
 	Class<?>[] groups() default {};
 	Class<? extends Payload>[] payload() default {};
 }

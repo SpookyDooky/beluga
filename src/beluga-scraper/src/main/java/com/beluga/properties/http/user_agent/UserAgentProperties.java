@@ -8,16 +8,17 @@ import org.springframework.validation.annotation.Validated;
 @HasOnlyOneUserAgentSource
 public class UserAgentProperties {
 
-    private String value;
+    @Valid
+    private FixedUserAgentProperties fixed;
     @Valid
     private UserAgentRotationProperties rotation;
 
-    public String getValue() {
-        return value;
+    public FixedUserAgentProperties getFixed() {
+        return fixed;
     }
 
-    public void setValue(final String value) {
-        this.value = value;
+    public void setFixed(final FixedUserAgentProperties fixed) {
+        this.fixed = fixed;
     }
 
     public UserAgentRotationProperties getRotation() {

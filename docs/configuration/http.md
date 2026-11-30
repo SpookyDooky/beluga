@@ -8,7 +8,7 @@ defaults are used when they are not configured.
   * [beluga.http.timeout](#belugahttptimeout)
   * [beluga.http.max-body-size](#belugahttpmax-body-size)
   * [User agent](#user-agent)
-    * [beluga.http.user-agent.value](#belugahttpuser-agentvalue)
+    * [beluga.http.user-agent.fixed.value](#belugahttpuser-agentfixedvalue)
     * [beluga.http.user-agent.rotation.file](#belugahttpuser-agentrotationfile)
     * [beluga.http.user-agent.rotation.strategy](#belugahttpuser-agentrotationstrategy)
 * [Examples](#examples)
@@ -34,16 +34,17 @@ defaults are used when they are not configured.
   cut off, so a page that is too large makes its task fail. Must be smaller than 2GB.
 
 ## User agent
-By default every request sends the `User-Agent` header `Beluga/1.0`. You can replace it with one fixed value, or let
-Beluga rotate through a list of user agents read from a file. Configure either `value` or `rotation`, not both; Beluga
+By default every request sends the `User-Agent` header `Beluga/1.0`. You can replace it with one fixed user agent, or let
+Beluga rotate through a list of user agents read from a file. Configure either `fixed` or `rotation`, not both; Beluga
 refuses to start when both are set.
 
 A user agent is chosen once per request. When a request follows redirects, the same user agent is sent for each of them.
 
-### `beluga.http.user-agent.value`
+### `beluga.http.user-agent.fixed.value`
 - **Type:** string
-- **Required:** false
-- **Description:** The user agent sent with every request. Can't be combined with `beluga.http.user-agent.rotation`.
+- **Required:** true, when `beluga.http.user-agent.fixed` is configured
+- **Description:** The user agent sent with every request. Must not be blank. Can't be combined with
+  `beluga.http.user-agent.rotation`.
 
 ### `beluga.http.user-agent.rotation.file`
 - **Type:** string, a path to a file
@@ -77,7 +78,8 @@ beluga:
 beluga:
   http:
     user-agent:
-      value: "Mozilla/5.0 (compatible; MyCrawler/1.0; +https://example.com/crawler)"
+      fixed:
+        value: "Mozilla/5.0 (compatible; MyCrawler/1.0; +https://example.com/crawler)"
 ```
 
 ## Rotating user agents

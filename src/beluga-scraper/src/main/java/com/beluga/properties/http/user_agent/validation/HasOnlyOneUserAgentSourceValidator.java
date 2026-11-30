@@ -5,7 +5,7 @@ import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 
 /**
- * Validates that a user agent is either a fixed value or a rotation, not both. Configuring neither is valid, the
+ * Validates that a user agent is either fixed or a rotation, not both. Configuring neither is valid, the
  * default user agent is used then.
  */
 public class HasOnlyOneUserAgentSourceValidator
@@ -14,6 +14,6 @@ public class HasOnlyOneUserAgentSourceValidator
 	@Override
 	public boolean isValid(final UserAgentProperties userAgentProperties,
 	                       final ConstraintValidatorContext constraintValidatorContext) {
-		return userAgentProperties.getValue() == null || userAgentProperties.getRotation() == null;
+		return userAgentProperties.getFixed() == null || userAgentProperties.getRotation() == null;
 	}
 }

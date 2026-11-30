@@ -3,6 +3,7 @@ package com.beluga.http.user_agent.config;
 import com.beluga.http.user_agent.provider.FixedUserAgentProvider;
 import com.beluga.http.user_agent.provider.RandomUserAgentProvider;
 import com.beluga.http.user_agent.provider.RoundRobinUserAgentProvider;
+import com.beluga.http.user_agent.provider.UserAgentProvider;
 import com.beluga.properties.BelugaScraperProperties;
 import com.beluga.properties.http.HttpProperties;
 import com.beluga.properties.http.user_agent.UserAgentProperties;
@@ -21,6 +22,7 @@ import java.nio.file.Path;
 import static com.beluga.properties.http.user_agent.UserAgentRotationStrategy.RANDOM;
 import static com.beluga.properties.http.user_agent.UserAgentRotationStrategy.ROUND_ROBIN;
 import static org.instancio.Select.field;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.when;
 
@@ -46,9 +48,9 @@ class UserAgentProviderConfigTest {
     }
 
     @Test
-    void shouldReturnFixedUserAgentProviderWhenValueAndRotationAreNotConfigured() {
+    void shouldReturnFixedUserAgentProviderWhenFixedAndRotationAreNotConfigured() {
         final HttpProperties httpProperties = Instancio.of(HttpProperties.class)
-                .ignore(field(UserAgentProperties::getValue))
+                .ignore(field(UserAgentProperties::getFixed))
                 .ignore(field(UserAgentProperties::getRotation))
                 .create();
         when(belugaScraperProperties.getHttp()).thenReturn(httpProperties);
@@ -57,20 +59,23 @@ class UserAgentProviderConfigTest {
     }
 
     @Test
-    void shouldReturnFixedUserAgentProviderWhenValueIsConfigured() {
+    void shouldReturnFixedUserAgentProviderWithConfiguredValueWhenFixedIsConfigured() {
         final HttpProperties httpProperties = Instancio.of(HttpProperties.class)
                 .ignore(field(UserAgentProperties::getRotation))
                 .create();
         when(belugaScraperProperties.getHttp()).thenReturn(httpProperties);
 
-        assertInstanceOf(FixedUserAgentProvider.class, userAgentProviderConfig.userAgentProvider(belugaScraperProperties));
+        final UserAgentProvider userAgentProvider = userAgentProviderConfig.userAgentProvider(belugaScraperProperties);
+
+        assertInstanceOf(FixedUserAgentProvider.class, userAgentProvider);
+        assertEquals(httpProperties.getUserAgent().getFixed().getValue(), userAgentProvider.getUserAgent());
     }
 
     @Test
     void shouldReturnRoundRobinUserAgentProviderWhenRoundRobinRotationIsConfigured() throws IOException {
         final Path file = Files.writeString(directory.resolve("user-agents.txt"), "Agent/1.0\n");
         final HttpProperties httpProperties = Instancio.of(HttpProperties.class)
-                .ignore(field(UserAgentProperties::getValue))
+                .ignore(field(UserAgentProperties::getFixed))
                 .set(field(UserAgentRotationProperties::getFile), file.toString())
                 .set(field(UserAgentRotationProperties::getStrategy), ROUND_ROBIN)
                 .create();
@@ -83,7 +88,7 @@ class UserAgentProviderConfigTest {
     void shouldReturnRandomUserAgentProviderWhenRandomRotationIsConfigured() throws IOException {
         final Path file = Files.writeString(directory.resolve("user-agents.txt"), "Agent/1.0\n");
         final HttpProperties httpProperties = Instancio.of(HttpProperties.class)
-                .ignore(field(UserAgentProperties::getValue))
+                .ignore(field(UserAgentProperties::getFixed))
                 .set(field(UserAgentRotationProperties::getFile), file.toString())
                 .set(field(UserAgentRotationProperties::getStrategy), RANDOM)
                 .create();
