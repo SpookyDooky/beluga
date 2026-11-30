@@ -11,12 +11,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.MalformedInputException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Answers.RETURNS_DEEP_STUBS;
@@ -27,6 +24,7 @@ class ValidUserAgentFileValidatorTest {
 
 	private static final String UNREADABLE_FILE_MESSAGE = "The user agent file must exist and be readable";
 	private static final String EMPTY_FILE_MESSAGE = "The user agent file must contain at least one user agent";
+	private static final String NOT_UTF8_FILE_MESSAGE = "The user agent file must be UTF-8 encoded";
 
 	@TempDir
 	private Path directory;
@@ -96,7 +94,7 @@ class ValidUserAgentFileValidatorTest {
 	}
 
 	@Test
-	void shouldThrowForFileThatIsNotUtf8() throws IOException {
+	void shouldBeInvalidForFileThatIsNotUtf8() throws IOException {
 		final Path file = Files.write(
 				directory.resolve("user-agents.txt"),
 				new byte[]{
@@ -105,9 +103,7 @@ class ValidUserAgentFileValidatorTest {
 				}
 		);
 
-		assertThatThrownBy(() -> validator.isValid(file.toString(), context))
-				.isInstanceOf(UncheckedIOException.class)
-				.hasMessageContaining(file.toString())
-				.hasCauseInstanceOf(MalformedInputException.class);
+		assertFalse(validator.isValid(file.toString(), context));
+		verify(context).buildConstraintViolationWithTemplate(NOT_UTF8_FILE_MESSAGE);
 	}
 }

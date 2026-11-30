@@ -165,6 +165,30 @@ class UserAgentPropertiesValidationTest {
 	}
 
 	@Test
+	void shouldRejectRotationFileThatIsNotUtf8() throws IOException {
+		final Path file = Files.write(
+				directory.resolve("user-agents.txt"),
+				new byte[]{
+						(byte) 0xC3,
+						(byte) 0x28
+				}
+		);
+		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)
+				.ignore(field(UserAgentProperties::getFixed))
+				.set(field(UserAgentRotationProperties::getFile), file.toString())
+				.create();
+
+		final Set<ConstraintViolation<UserAgentProperties>> violations = validator.validate(properties);
+
+		assertThat(violations)
+				.singleElement()
+				.satisfies(violation -> {
+					assertThat(violation.getPropertyPath()).hasToString("rotation.file");
+					assertThat(violation.getMessage()).isEqualTo("The user agent file must be UTF-8 encoded");
+				});
+	}
+
+	@Test
 	void shouldRejectMissingRotationStrategy() throws IOException {
 		final Path file = Files.writeString(directory.resolve("user-agents.txt"), "Agent/1.0\n");
 		final UserAgentProperties properties = Instancio.of(UserAgentProperties.class)

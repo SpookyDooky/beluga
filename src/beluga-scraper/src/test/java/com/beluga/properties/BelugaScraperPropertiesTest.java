@@ -109,14 +109,14 @@ class BelugaScraperPropertiesTest {
 	void shouldBeInvalidForUserAgentValueAndRotation() throws IOException {
 		final Path file = Files.writeString(directory.resolve("user-agents.txt"), "Agent/1.0\n");
 		final List<String> properties = withPersistence(List.of(
-				"beluga.http.user-agent.value=Agent/1.0",
+				"beluga.http.user-agent.fixed.value=Agent/1.0",
 				"beluga.http.user-agent.rotation.file=" + file
 		));
 
 		contextRunner.withPropertyValues(properties.toArray(new String[0])).run(context -> {
 			assertThat(context).hasFailed();
 			assertThat(context.getStartupFailure()).rootCause()
-					.hasMessageContaining("Only one of value and rotation can be configured for the user agent");
+					.hasMessageContaining("Only one of fixed and rotation can be configured for the user agent");
 		});
 	}
 
