@@ -36,10 +36,13 @@ storage, persistence, API reference, and deployment:
 ## Roadmap
 ### V1.1
 - [ ] image scraping
+- [ ] JSON scraping
 - [x] improve datapoint configuration by introducing datapoint-specific prefixes
 - [ ] improve 400 responses with explanations of which field is configured incorrectly
-- [ ] user agent rotation
+- [x] user-agent rotation
+- [ ] proxy rotation
 - [ ] configurable respecting of robots.txt
+- [ ] many bug fixes
 
 ## Contributing
 See **[CONTRIBUTING.md](CONTRIBUTING.md)**

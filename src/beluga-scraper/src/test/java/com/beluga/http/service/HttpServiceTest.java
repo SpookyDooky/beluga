@@ -3,6 +3,7 @@ package com.beluga.http.service;
 import com.beluga.activity_logging.activitiy.RequestActivity;
 import com.beluga.activity_logging.event.ActivityEvent;
 import com.beluga.http.model.HttpResult;
+import com.beluga.http.user_agent.provider.UserAgentProvider;
 import com.beluga.logging.ContextLogger;
 import com.beluga.properties.BelugaScraperProperties;
 import com.beluga.properties.http.HttpProperties;
@@ -44,6 +45,7 @@ class HttpServiceTest {
 	private static final String PAGE = "<html><head><title>Test page</title></head><body><p>content</p></body></html>";
 	private static final int MAX_BODY_SIZE = 100;
 	private static final Duration TIMEOUT = Duration.ofSeconds(1);
+	private static final String USER_AGENT = "Beluga-Test/1.0";
 
 	@Mock
 	private ContextLogger logger;
@@ -51,6 +53,8 @@ class HttpServiceTest {
 	private ApplicationEventPublisher applicationEventPublisher;
 	@Mock
 	private BelugaScraperProperties belugaScraperProperties;
+	@Mock
+	private UserAgentProvider userAgentProvider;
 
 	@Captor
 	private ArgumentCaptor<ActivityEvent> activityEventCaptor;
@@ -69,7 +73,7 @@ class HttpServiceTest {
 				.create();
 		when(belugaScraperProperties.getHttp()).thenReturn(httpProperties);
 
-		httpService = new HttpService(logger, applicationEventPublisher, new TimingService(), belugaScraperProperties);
+		httpService = new HttpService(logger, applicationEventPublisher, new TimingService(), belugaScraperProperties, userAgentProvider);
 	}
 
 	@AfterEach
@@ -79,6 +83,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldFetchPage() throws Exception {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(createResponse(200));
 		final URL url = server.url("/page").url();
 
@@ -95,6 +100,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnFinalUriWhenFollowingRedirects() throws Exception {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.code(302)
 				.addHeader("Location", "/page")
@@ -118,6 +124,7 @@ class HttpServiceTest {
 			503
 	})
 	void shouldNotReturnResultForErrorStatus(final int status) {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(createResponse(status));
 		final URL url = server.url("/page").url();
 
@@ -128,6 +135,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnResultWithoutContentTypeWhenHeaderIsMissing() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.body("file content")
 				.build());
@@ -148,6 +156,7 @@ class HttpServiceTest {
 			"text/html; charset="
 	})
 	void shouldReturnNoCharsetWhenContentTypeHasNoSupportedCharset(final String contentType) {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.addHeader("Content-Type", contentType)
 				.body(PAGE)
@@ -162,6 +171,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnResultForContentTypeThatIsNotHtml() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		final Buffer image = new Buffer().write(new byte[]{(byte) 0x89, 'P', 'N', 'G'});
 		server.enqueue(new MockResponse.Builder()
 				.addHeader("Content-Type", "image/png")
@@ -178,17 +188,19 @@ class HttpServiceTest {
 
 	@Test
 	void shouldSendUserAgent() throws Exception {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(createResponse(200));
 		final URL url = server.url("/page").url();
 
 		httpService.get(url);
 
 		final RecordedRequest recordedRequest = server.takeRequest();
-		assertEquals("Beluga/1.0", recordedRequest.getHeaders().get("User-Agent"));
+		assertEquals(USER_AGENT, recordedRequest.getHeaders().get("User-Agent"));
 	}
 
 	@Test
 	void shouldReturnEmptyWhenContentLengthExceedsMaximumBodySize() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.body("a".repeat(MAX_BODY_SIZE + 1))
 				.build());
@@ -202,6 +214,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnEmptyWhenChunkedBodyExceedsMaximumBodySize() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.chunkedBody("a".repeat(MAX_BODY_SIZE + 1), 10)
 				.build());
@@ -215,6 +228,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnResultWhenBodyHasMaximumBodySize() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.chunkedBody("a".repeat(MAX_BODY_SIZE), 10)
 				.build());
@@ -228,6 +242,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnEmptyWhenBodyIsNotReceivedWithinTimeout() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.body(PAGE)
 				.bodyDelay(TIMEOUT.toMillis() * 3, TimeUnit.MILLISECONDS)
@@ -242,6 +257,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnEmptyWhenBodyIsNotCompleteWithinTimeout() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(new MockResponse.Builder()
 				.body("a".repeat(20))
 				.throttleBody(1, 200, TimeUnit.MILLISECONDS)
@@ -256,6 +272,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnEmptyWhenConnectionIsRefused() {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		final URL url = closedServerUrl();
 
 		final Optional<HttpResult> httpResult = httpService.get(url);
@@ -266,6 +283,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldEncodeUrlWithCharactersThatAreNotAllowedInUri() throws Exception {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		server.enqueue(createResponse(200));
 		final URL url = new URL(server.url("/").url(), "page with spaces");
 
@@ -278,6 +296,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnDecompressedBodyForGzipResponse() throws Exception {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		final Buffer compressedBody = new Buffer();
 		try (final GZIPOutputStream gzipOutputStream = new GZIPOutputStream(compressedBody.outputStream())) {
 			gzipOutputStream.write(PAGE.getBytes(StandardCharsets.UTF_8));
@@ -302,6 +321,7 @@ class HttpServiceTest {
 
 	@Test
 	void shouldReturnEmptyWhenSchemeIsNotSupported() throws Exception {
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
 		final URL url = new URL("ftp://localhost/file");
 
 		final Optional<HttpResult> httpResult = httpService.get(url);

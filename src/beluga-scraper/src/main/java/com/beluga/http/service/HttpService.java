@@ -3,6 +3,7 @@ package com.beluga.http.service;
 import com.beluga.activity_logging.activitiy.RequestActivity;
 import com.beluga.activity_logging.event.ActivityEvent;
 import com.beluga.http.model.HttpResult;
+import com.beluga.http.user_agent.provider.UserAgentProvider;
 import com.beluga.logging.CloseableContext;
 import com.beluga.logging.ContextKeys;
 import com.beluga.logging.ContextLogger;
@@ -27,12 +28,6 @@ import static com.beluga.logging.ContextKeys.HTTP_METHOD;
 @Service
 public class HttpService {
 
-    /**
-     * Covers connecting and reading the complete response.
-     */
-    private static final int MAX_BODY_SIZE = 10 * 1024 * 1024;
-    private static final String USER_AGENT = "Beluga/1.0";
-
     static {
         // By default jsoup sends requests with the JDK HttpClient. Its timeout then only covers the response headers, so a
         // server that stops sending the body blocks the read forever. With HttpURLConnection the timeout covers connecting
@@ -44,15 +39,18 @@ public class HttpService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final TimingService timingService;
     private final HttpProperties httpProperties;
+    private final UserAgentProvider userAgentProvider;
 
     public HttpService(final ContextLogger logger,
                        final ApplicationEventPublisher applicationEventPublisher,
                        final TimingService timingService,
-                       final BelugaScraperProperties belugaScraperProperties) {
+                       final BelugaScraperProperties belugaScraperProperties,
+                       final UserAgentProvider userAgentProvider) {
         this.logger = logger;
         this.applicationEventPublisher = applicationEventPublisher;
         this.timingService = timingService;
         this.httpProperties = belugaScraperProperties.getHttp();
+        this.userAgentProvider = userAgentProvider;
     }
 
     public Optional<HttpResult> get(final URL url) {
@@ -71,7 +69,7 @@ public class HttpService {
 
             final Response response = Jsoup.connect(url.toString())
                     .method(httpMethod)
-                    .userAgent(USER_AGENT)
+                    .userAgent(userAgentProvider.getUserAgent())
                     .timeout((int) httpProperties.getTimeout().toMillis())
                     .maxBodySize((int) httpProperties.getMaxBodySizeAsBytes() + 1)
                     .ignoreContentType(true)
@@ -81,7 +79,7 @@ public class HttpService {
             publishRequestActivity(url, timingUuid, true);
 
             if (body.length > httpProperties.getMaxBodySizeAsBytes()) {
-                logger.error("The response body exceeds the maximum of " + MAX_BODY_SIZE + " bytes.");
+                logger.error("The response body exceeds the maximum of " + httpProperties.getMaxBodySizeAsBytes() + " bytes.");
                 return Optional.empty();
             }
 
