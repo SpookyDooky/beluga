@@ -11,6 +11,7 @@ public class RandomUserAgentProvider extends UserAgentProvider {
     private final List<String> userAgents;
 
     public RandomUserAgentProvider(final List<String> userAgents) {
+        super();
         this.userAgents = userAgents;
     }
 

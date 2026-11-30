@@ -12,6 +12,7 @@ public class RoundRobinUserAgentProvider extends UserAgentProvider {
     private final AtomicInteger counter = new AtomicInteger();
 
     public RoundRobinUserAgentProvider(final List<String> userAgents) {
+        super();
         this.userAgents = userAgents;
     }
 
