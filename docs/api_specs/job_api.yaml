@@ -126,6 +126,9 @@ components:
           minimum: 0
           exclusiveMinimum: true
           example: 5
+          description: >
+            Maximum number of tasks started per second. Fractions are allowed, for example `0.5` starts one task every
+            two seconds. A missing, zero or negative value is rejected with a 400.
       required:
         - tasksPerSecond
 

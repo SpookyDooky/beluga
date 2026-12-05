@@ -1,9 +1,11 @@
 package com.beluga.api.job.dto.base;
 
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
 public abstract class BaseExecutionConfigurationDto {
 
+	@NotNull
 	@Positive
 	private Double tasksPerSecond;
 	
