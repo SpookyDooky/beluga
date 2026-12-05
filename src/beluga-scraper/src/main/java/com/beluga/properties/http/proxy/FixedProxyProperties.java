@@ -1,5 +1,6 @@
 package com.beluga.properties.http.proxy;
 
+import com.beluga.properties.http.proxy.validation.annotation.Proxy;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.validation.annotation.Validated;
 
@@ -10,6 +11,7 @@ import org.springframework.validation.annotation.Validated;
 public class FixedProxyProperties {
 
     @NotBlank
+    @Proxy
     private String value;
 
     public String getValue() {
