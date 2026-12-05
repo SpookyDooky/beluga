@@ -209,6 +209,23 @@ class BelugaScraperPropertiesTest {
 		});
 	}
 	
+	@Test
+	void shouldBindFractionalTasksPerSecond() {
+		final List<String> properties = withPersistence(List.of(
+				"beluga.jobs[0].name=name",
+				"beluga.jobs[0].execution.tasks-per-second=0.5",
+				"beluga.jobs[0].scraping.item-selector=selector",
+				"beluga.jobs[0].scraping.data-points[0].text.selector=selector",
+				"beluga.jobs[0].scraping.data-points[0].text.field=field"
+		));
+
+		contextRunner.withPropertyValues(properties.toArray(new String[0])).run(context -> {
+			assertThat(context).hasNotFailed();
+			assertThat(context.getBean(BelugaScraperProperties.class).getJobs().getFirst().getExecution().getTasksPerSecond())
+					.isEqualTo(0.5);
+		});
+	}
+
 	@ParameterizedTest
 	@MethodSource
 	void shouldBeInvalidForMisconfiguredJobProperties(final List<String> properties, final String expectedInvalidField) {
@@ -252,7 +269,21 @@ class BelugaScraperPropertiesTest {
 								"beluga.jobs[0].scraping.data-points[0].text.selector=selector",
 								"beluga.jobs[0].scraping.data-points[0].text.field=field",
 								"beluga.jobs[0].scraping.data-points[0].image="
-						)), "but found: [image, text]")
+						)), "but found: [image, text]"),
+						Arguments.of(withPersistence(List.of(
+								"beluga.jobs[0].name=name",
+								"beluga.jobs[0].execution.tasks-per-second=0",
+								"beluga.jobs[0].scraping.item-selector=selector",
+								"beluga.jobs[0].scraping.data-points[0].text.selector=selector",
+								"beluga.jobs[0].scraping.data-points[0].text.field=field"
+						)), "jobs[0].execution.tasksPerSecond"),
+						Arguments.of(withPersistence(List.of(
+								"beluga.jobs[0].name=name",
+								"beluga.jobs[0].execution.tasks-per-second=-1",
+								"beluga.jobs[0].scraping.item-selector=selector",
+								"beluga.jobs[0].scraping.data-points[0].text.selector=selector",
+								"beluga.jobs[0].scraping.data-points[0].text.field=field"
+						)), "jobs[0].execution.tasksPerSecond")
 		);
 	}
 	

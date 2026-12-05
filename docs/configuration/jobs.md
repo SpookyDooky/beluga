@@ -76,10 +76,12 @@ Configure either `urls` or `url-file`. When `urls` contains at least one URL, `u
 ## Execution configuration
 
 ### `beluga.jobs[].execution.tasks-per-second`
-- **Type:** integer
+- **Type:** number
 - **Required:** false
 - **Default:** 1
-- **Description:** Amount of tasks that are allowed to execute per second
+- **Constraints:** Has to be positive and not zero.
+- **Description:** Amount of tasks that are allowed to execute per second. Fractions are allowed, for example `0.5`
+  starts one task every two seconds.
 
 ## Scraping configuration
 
