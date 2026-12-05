@@ -1,6 +1,7 @@
 package com.beluga.execution.service.worker;
 
 import com.beluga.execution.event.task.task_result.TaskResultEvent;
+import com.beluga.execution.model.task.ScrapingConfiguration;
 import com.beluga.execution.model.task.Task;
 import com.beluga.logging.ContextLogger;
 import com.beluga.scraping.ScrapingService;
@@ -16,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
@@ -39,7 +41,9 @@ class WorkerTest {
 
 	@Test
 	void shouldExecuteTask() {
-		final Task task = Instancio.create(Task.class);
+		final Task task = Instancio.of(Task.class)
+				.set(field(ScrapingConfiguration::isStoreSource), true)
+				.create();
 
 		final ScrapingResult scrapingResult = mock(RETURNS_DEEP_STUBS);
 		when(scrapingService.scrape(task.getUrl(), task.getScrapingConfiguration())).thenReturn(scrapingResult);
@@ -55,5 +59,23 @@ class WorkerTest {
 		final TaskResultEvent taskResultEvent2 = taskResultEventArgumentCaptor.getAllValues().get(1);
 		assertEquals("source.html", taskResultEvent2.getKey());
 		assertEquals(scrapingResult.getRawPage(), taskResultEvent2.getPayload().getData());
+	}
+
+	@Test
+	void shouldNotPublishSourceWhenStoreSourceIsDisabled() {
+		final Task task = Instancio.of(Task.class)
+				.set(field(ScrapingConfiguration::isStoreSource), false)
+				.create();
+
+		final ScrapingResult scrapingResult = mock(RETURNS_DEEP_STUBS);
+		when(scrapingService.scrape(task.getUrl(), task.getScrapingConfiguration())).thenReturn(scrapingResult);
+
+		worker.execute(task);
+
+		verify(applicationEventPublisher).publishEvent(taskResultEventArgumentCaptor.capture());
+
+		final TaskResultEvent taskResultEvent = taskResultEventArgumentCaptor.getValue();
+		assertEquals("data.json", taskResultEvent.getKey());
+		assertEquals(scrapingResult.getResult(), taskResultEvent.getPayload().getData());
 	}
 }

@@ -20,6 +20,7 @@ public class ScrapingDefinition {
 	private Long id;
 	
 	private String itemSelector;
+	private boolean storeSource = true;
 	
 	@OneToMany(
 			cascade = ALL,
@@ -42,6 +43,14 @@ public class ScrapingDefinition {
 	
 	public void setItemSelector(final String itemSelector) {
 		this.itemSelector = itemSelector;
+	}
+
+	public boolean isStoreSource() {
+		return storeSource;
+	}
+	
+	public void setStoreSource(final boolean storeSource) {
+		this.storeSource = storeSource;
 	}
 	
 	public List<ExtractionDefinition> getExtractionDefinitions() {

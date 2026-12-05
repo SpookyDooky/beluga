@@ -10,6 +10,7 @@ public class ScrapingProperties {
 	
 	@NotBlank
 	private String itemSelector;
+	private boolean storeSource = true;
 	private List<@Valid ExtractionConfigurationProperties> dataPoints;
 
 	public String getItemSelector() {
@@ -18,6 +19,14 @@ public class ScrapingProperties {
 	
 	public void setItemSelector(final String itemSelector) {
 		this.itemSelector = itemSelector;
+	}
+
+	public boolean isStoreSource() {
+		return storeSource;
+	}
+	
+	public void setStoreSource(final boolean storeSource) {
+		this.storeSource = storeSource;
 	}
 
 	public List<ExtractionConfigurationProperties> getDataPoints() {

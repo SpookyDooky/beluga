@@ -39,6 +39,7 @@ class ScrapingDefinitionMapperTest {
     void shouldMapFromProperties() {
         final ScrapingProperties properties = Instancio.of(ScrapingProperties.class)
                 .withSetting(COLLECTION_MAX_SIZE, 1)
+                .set(field(ScrapingProperties::isStoreSource), false)
                 .create();
 
         final ExtractionDefinition extractionDefinition = mock();
@@ -47,6 +48,7 @@ class ScrapingDefinitionMapperTest {
         final ScrapingDefinition scrapingDefinition = mapper.map(properties);
 
         assertEquals(properties.getItemSelector(), scrapingDefinition.getItemSelector());
+        assertEquals(properties.isStoreSource(), scrapingDefinition.isStoreSource());
         assertEquals(1, scrapingDefinition.getExtractionDefinitions().size());
         assertTrue(scrapingDefinition.getExtractionDefinitions().contains(extractionDefinition));
     }
@@ -55,6 +57,7 @@ class ScrapingDefinitionMapperTest {
     void shouldMapFromWriteScrapingConfigurationDto() {
         final WriteScrapingConfigurationDto dto = Instancio.of(WriteScrapingConfigurationDto.class)
                 .set(field(WriteScrapingConfigurationDto::getDataPoints), List.of(mock(WriteExtractionConfigurationDto.class)))
+                .set(field(WriteScrapingConfigurationDto::isStoreSource), false)
                 .create();
 
         final ExtractionDefinition extractionDefinition = mock();
@@ -63,6 +66,7 @@ class ScrapingDefinitionMapperTest {
         final ScrapingDefinition entity = mapper.map(dto);
 
         assertEquals(dto.getItemSelector(), entity.getItemSelector());
+        assertEquals(dto.isStoreSource(), entity.isStoreSource());
         assertEquals(1, entity.getExtractionDefinitions().size());
         assertSame(extractionDefinition, entity.getExtractionDefinitions().getFirst());
     }
@@ -71,6 +75,7 @@ class ScrapingDefinitionMapperTest {
     void shouldMapToDto() {
         final ScrapingDefinition entity = Instancio.of(ScrapingDefinition.class)
                 .set(field(ScrapingDefinition::getExtractionDefinitions), List.of(mock(ExtractionDefinition.class)))
+                .set(field(ScrapingDefinition::isStoreSource), false)
                 .create();
 
         final ReadExtractionConfigurationDto extractionConfigurationDto = mock();
@@ -80,6 +85,7 @@ class ScrapingDefinitionMapperTest {
 
         assertEquals(entity.getId(), dto.getId());
         assertEquals(entity.getItemSelector(), dto.getItemSelector());
+        assertEquals(entity.isStoreSource(), dto.isStoreSource());
         assertEquals(1, dto.getDataPoints().size());
         assertSame(extractionConfigurationDto, dto.getDataPoints().getFirst());
     }
@@ -88,17 +94,21 @@ class ScrapingDefinitionMapperTest {
     void shouldUpdate() {
         final WriteScrapingConfigurationDto dto = Instancio.of(WriteScrapingConfigurationDto.class)
                 .set(field(WriteScrapingConfigurationDto::getDataPoints), List.of(mock(WriteExtractionConfigurationDto.class)))
+                .set(field(WriteScrapingConfigurationDto::isStoreSource), false)
                 .create();
 
         final ExtractionDefinition extractionDefinition = mock();
         when(extractionDefinitionMapper.map(dto.getDataPoints().getFirst())).thenReturn(extractionDefinition);
 
-        final ScrapingDefinition entity = Instancio.create(ScrapingDefinition.class);
+        final ScrapingDefinition entity = Instancio.of(ScrapingDefinition.class)
+                .set(field(ScrapingDefinition::isStoreSource), true)
+                .create();
 
         mapper.update(dto, entity);
 
         assertEquals(1, entity.getExtractionDefinitions().size());
         assertSame(extractionDefinition, entity.getExtractionDefinitions().getFirst());
         assertEquals(dto.getItemSelector(), entity.getItemSelector());
+        assertEquals(dto.isStoreSource(), entity.isStoreSource());
     }
 }
