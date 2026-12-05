@@ -3,7 +3,11 @@ package com.beluga.http.proxy.provider;
 import com.beluga.http.proxy.model.ProxyConfiguration;
 
 import java.util.List;
+import java.util.concurrent.ThreadLocalRandom;
 
+/**
+ * Provides proxies completely random.
+ */
 public class RandomProxyProvider extends ProxyProvider {
 
     private final List<ProxyConfiguration> proxies;
@@ -14,6 +18,6 @@ public class RandomProxyProvider extends ProxyProvider {
 
     @Override
     public ProxyConfiguration getProxy() {
-        return null;
+        return proxies.get(ThreadLocalRandom.current().nextInt(proxies.size()));
     }
 }
