@@ -10,9 +10,9 @@ import java.net.URI;
 import java.net.URISyntaxException;
 
 @Component
-public class ProxyFactory {
+public class ProxyConfigurationFactory {
 
-    private ProxyConfiguration create(final String proxyUri) {
+    public ProxyConfiguration create(final String proxyUri) {
         final URI uri = createUri(proxyUri);
 
         final Proxy proxy = createProxy(uri);
@@ -31,7 +31,11 @@ public class ProxyFactory {
 
     private Proxy createProxy(final URI uri) {
         final Proxy.Type proxyType = getProxyType(uri);
-        final InetSocketAddress socketAddress = new InetSocketAddress(uri.getHost(), uri.getPort());
+        final InetSocketAddress socketAddress = InetSocketAddress.createUnresolved(
+                uri.getHost().replace("[", "")
+                        .replace("]", ""),
+                uri.getPort()
+        );
 
         return new Proxy(proxyType, socketAddress);
     }
@@ -43,18 +47,18 @@ public class ProxyFactory {
         return switch (scheme) {
             case "http" -> Proxy.Type.HTTP;
             case "socks5" -> Proxy.Type.SOCKS;
-            default -> Proxy.Type.DIRECT;
+            default -> throw new IllegalArgumentException("Unsupported scheme: " + scheme);
         };
     }
 
     private ProxyCredentials createProxyCredentials(final URI uri) {
-        final String rawUserInfo = uri.getRawUserInfo();
+        final String rawUserInfo = uri.getUserInfo();
 
         if (rawUserInfo == null || rawUserInfo.isBlank()) {
             return null;
         }
 
-        final String[] credentials = rawUserInfo.split(":");
+        final String[] credentials = rawUserInfo.split(":", 2);
         return new ProxyCredentials(credentials[0], credentials[1]);
     }
 }

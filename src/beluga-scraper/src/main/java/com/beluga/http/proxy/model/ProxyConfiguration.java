@@ -5,8 +5,7 @@ import java.net.Proxy;
 public class ProxyConfiguration {
 
     private final Proxy proxy;
-    private final
-    ProxyCredentials credentials;
+    private final ProxyCredentials credentials;
 
     public ProxyConfiguration(final Proxy proxy,
                               final ProxyCredentials credentials) {
