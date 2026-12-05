@@ -20,3 +20,7 @@ There are OpenAPI specs for all API's.
 - [Jobs](/docs/api_specs/job_api.yaml)
 - [Results](/docs/api_specs/results_api.yaml)
 - [Tasks](/docs/api_specs/task_api.yaml)
+
+### Operations
+Learn how to monitor Beluga in Docker, Docker Compose and Kubernetes.
+- [Health checks](/docs/operations/health.md)
