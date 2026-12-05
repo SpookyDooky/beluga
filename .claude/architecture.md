@@ -61,7 +61,7 @@ calls ([§4.3](#43-execution-event-driven)).
 
 | Concern | Choice |
 | --- | --- |
-| Framework | Spring Boot 4.1.1 (web MVC, data JPA, validation, Flyway), Java 21 |
+| Framework | Spring Boot 4.1.1 (web MVC, data JPA, validation, Flyway, Actuator for the health endpoint only), Java 21 |
 | HTML fetching/parsing | jsoup (fetching on its `HttpURLConnection` transport) |
 | Mapping | MapStruct (componentModel `spring`) |
 | JSON | Jackson 3 (`tools.jackson`), built with `JsonMapper.builder().findAndAddModules()` |
@@ -83,9 +83,9 @@ calls ([§4.3](#43-execution-event-driven)).
 | `src/` | **Maven root** (parent `pom.xml`, `mvnw`, `checkstyle.xml`, `pmd-ruleset.xml`). Run Maven from here. |
 | `src/beluga-scraper/` | The application module. |
 | `src/logging/` | Small library: `ContextLogger` over Log4j2 plus MDC, auto-configured through `META-INF/spring/...AutoConfiguration.imports`. |
-| `docs/` | User docs (`configuration/*.md`, `system_guarantees/`) and OpenAPI specs (`api_specs/*.yaml`). Update them when documented behaviour changes. |
+| `docs/` | User docs (`configuration/*.md`, `operations/` (health checks), `system_guarantees/`) and OpenAPI specs (`api_specs/*.yaml`). Update them when documented behaviour changes. |
 | `compose/docker-compose.yml` | Local MinIO (9000/9001) and PostgreSQL (5432). |
-| `Dockerfile` | Multi-stage build. The runtime image creates `/app/db` and `/app/data`, runs as user `beluga` with `SPRING_PROFILES_ACTIVE=docker`, and exposes 8080. |
+| `Dockerfile` | Multi-stage build. The runtime image creates `/app/db` and `/app/data`, runs as user `beluga` with `SPRING_PROFILES_ACTIVE=docker`, exposes 8080, and has a `HEALTHCHECK` that curls `/actuator/health`. |
 | `.github/workflows/test.yml` | CI: creates `/app/db`, then runs `mvn verify` (all tests plus lint) from `src/`. |
 | `.claude/` | Agent instructions (`CLAUDE.md`, `rules/`, this file). |
 
@@ -93,7 +93,7 @@ calls ([§4.3](#43-execution-event-driven)).
 
 | Path | Contents |
 | --- | --- |
-| `application.yml` | Base config. Activates the `local` profile and **sets the defaults** `beluga.persistence.type: SQLITE` and `beluga.result-storage.type: FILE_SYSTEM`. The bean conditions depend on these values; see [§5](#5-decisions--constraints). |
+| `application.yml` | Base config. Activates the `local` profile and **sets the defaults** `beluga.persistence.type: SQLITE` and `beluga.result-storage.type: FILE_SYSTEM`. The bean conditions depend on these values; see [§5](#5-decisions--constraints). Also restricts Actuator to the `health` endpoint (`management.*`). |
 | `application-local.yml` | Gitignored, machine-specific. |
 | `application-docker.yml` | Imports `optional:file:${BELUGA_CONFIGURATION_FILE:beluga.yaml}`. |
 | `db/sqlite/`, `db/postgresql/` | Flyway migrations, one script per backend: `V1.0.0__beluga_base_line.sql`. |
@@ -445,6 +445,8 @@ try (final CloseableContext ignored = logger.with(JOB_EXECUTION_ID, task.getJob(
 | GET | `.../tasks/{taskId}/results/files` | `ResultsController` | File metadata. |
 | GET | `.../tasks/{taskId}/results/files/download?fileName=` | `ResultsController` | Raw bytes. `fileName` must match a stored key exactly (`data.json`, `source.html`). |
 
+| GET | `/actuator/health` \| `/liveness` \| `/readiness` | Spring Boot Actuator | 200 with status `UP`, or 503. No details (the root also lists `groups`). Overall health includes `db` and `diskSpace`; liveness and readiness use Spring's defaults (application state only, no `db`). |
+
 **`taskId` has two meanings:** it is a TaskDefinition id under `/tasks` and a TaskExecution id under the results routes.
 
 **Error handling**
@@ -639,6 +641,12 @@ These look odd but are deliberate. **Don't "fix" them** without discussing it fi
   Exactly one block is required. The DTOs keep a `type` discriminator because that is the JSON API's contract.
 - **`ExtractionTypeProperties` is sealed,** and its implementations must share its package. A sealed interface in the
   unnamed module requires that. In return, `ExtractionDefinitionMapperService` gets a compile-time exhaustiveness check.
+- **Actuator exposes only `health`, without details or authentication.** `management.endpoints.access.default: none`
+  disables every other endpoint; `env` in particular can leak secrets. `show-details: never` keeps infrastructure
+  details out of the response. Keep the health endpoint unauthenticated when API authentication is added, because
+  Docker and orchestrator probes can't send credentials.
+- **Readiness does not include `db`.** The probe groups use Spring's defaults, so a database outage shows on
+  `/actuator/health` (which the Docker `HEALTHCHECK` calls) but doesn't fail the liveness or readiness probes.
 - **Hardcoded runtime paths:** `/app/db/sqlite.db` and `/app/data` match the Docker image layout. On Windows they
   resolve to `C:\app\...`, which is separate from `/app` under WSL.
 

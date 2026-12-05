@@ -25,4 +25,7 @@ user beluga
 
 expose 8080
 
+healthcheck --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    cmd curl -fs http://localhost:8080/actuator/health || exit 1
+
 entrypoint ["java", "-jar", "/app/beluga.jar"]
