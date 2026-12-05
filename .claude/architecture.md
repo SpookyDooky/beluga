@@ -257,7 +257,8 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 - `TaskDefinitionRepository`: four **native** queries over `task_definition`, covering active-URL lookup and
   deactivation.
 
-**Migrations:** a single baseline `V1.0.0__beluga_base_line.sql` per backend.
+**Migrations:** a baseline `V1.0.0__beluga_base_line.sql` per backend, plus `V1.0.1` (SQLite only, foreign key fix) and
+`V1.0.2` (both backends, `scraping_definition.store_source`, default `true`).
 
 - **Tables:** `execution_definition`, `scraping_definition`, `job_definition` (name UNIQUE), `job_execution`,
   `task_definition`, `task_execution`, `result_file`, `activity_log`, `extraction_definition`, plus one table per
@@ -329,8 +330,9 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 
   `dt`/`dd` pairs wrapped in a `<div>` are not found.
 
-- **Output per task:** `Worker` publishes two `TaskResultEvent`s, with key `data.json` (`JsonPayload` of the item list)
-  and key `source.html` (`StringPayload` of the page).
+- **Output per task:** `Worker` publishes a `TaskResultEvent` with key `data.json` (`JsonPayload` of the item list),
+  and one with key `source.html` (`StringPayload` of the page) only when the scraping configuration's `storeSource` is
+  `true` (the default).
 
 ### 3.5 Result storage
 
@@ -376,8 +378,9 @@ beluga
 └── jobs[]                 JobProperties          (saved at startup by `JobRegistrar`, not started)
     ├── name               @NotBlank
     ├── url                urls[] | url-file      (urls wins when non-empty)
-    ├── execution          tasks-per-second (int, default 1)
-    └── scraping           item-selector (@NotBlank), data-points[] → ExtractionConfigurationProperties
+    ├── execution          tasks-per-second (double, @Positive, default 1)
+    └── scraping           item-selector (@NotBlank), store-source (default true),
+                           data-points[] → ExtractionConfigurationProperties
                            exactly one of: text | html | attribute | image | description-list
                            (@HasExactlyOneExtractionConfiguration; per-type @NotBlank/@NotEmpty)
 ```
@@ -524,7 +527,7 @@ save leaves the job deleted.
 | 3 | Creates a `JitterRateLimiter(tasksPerSecond)`. While the queue isn't empty: `acquire()`, `pollTask`, increment the counter, call `Worker.execute(task)`. | same |
 | 4 | `Worker.execute` (`@Async`) establishes the MDC, then publishes `TaskStartedEvent` → `TaskExecutionEventHandler#onTaskStarted` (ACTIVE plus `executedAt`), and an `ActivityEvent(TaskStartedActivity)`. | async worker; status update is synchronous and transactional |
 | 5 | `ScrapingService.scrape` → `HttpService` (publishes `RequestActivity`). | worker |
-| 6 | Publishes `TaskResultEvent` for `data.json` and for `source.html` → `ResultStorageService` (`@Async`) → provider → `TaskResultStoredEvent` → `TaskExecutionEventHandler#onTaskResultStored` (`@Async`) inserts a `ResultFile`. | async |
+| 6 | Publishes `TaskResultEvent` for `data.json` and, when `storeSource` is on, for `source.html` → `ResultStorageService` (`@Async`) → provider → `TaskResultStoredEvent` → `TaskExecutionEventHandler#onTaskResultStored` (`@Async`) inserts a `ResultFile`. | async |
 | 7 | Publishes `ActivityEvent(TaskCompletedActivity)`, then `TaskCompletedEvent` → `TaskExecutionEventHandler#onTaskCompleted` (synchronous, COMPLETED) and `JobExecutorService#onTaskCompletedEvent` (`@Async`, decrements the counter). | worker + async |
 | 7' | **On any exception in 4–7:** the error is logged, then `TaskFailedEvent` → `onTaskFailed` (synchronous, FAILED) and `JobExecutorService#onTaskFailedEvent` (`@Async`, decrements the counter). No result events and no failure activity. | worker |
 | 8 | After the queue drains, `waitForAllTasksToFinish` polls the counter every **100 ms** until it reaches 0. | job thread |

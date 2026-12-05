@@ -150,6 +150,13 @@ components:
           type: string
           example: main#content
           description: Css selector
+        storeSource:
+          type: boolean
+          default: true
+          example: true
+          description: >
+            Whether the source document of each task is stored as `source.html` next to `data.json`. Turn it off to
+            save storage. A change applies to the next execution, not to one that is already running.
         dataPoints:
           type: array
           items:
@@ -181,6 +188,10 @@ components:
           type: string
           example: main#content
           description: Css selector
+        storeSource:
+          type: boolean
+          example: true
+          description: Whether the source document of each task is stored as `source.html`.
         dataPoints:
           type: array
           items:
@@ -196,6 +207,7 @@ components:
       required:
         - id
         - itemSelector
+        - storeSource
         - dataPoints
 
     writeAttributeExtractionConfigurationDto:
