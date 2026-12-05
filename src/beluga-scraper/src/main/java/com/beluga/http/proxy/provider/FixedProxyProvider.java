@@ -4,9 +4,9 @@ import java.net.Proxy;
 
 public class FixedProxyProvider extends ProxyProvider {
 
-    private final String proxy;
+    private final Proxy proxy;
 
-    public FixedProxyProvider(final String proxy) {
+    public FixedProxyProvider(final Proxy proxy) {
         this.proxy = proxy;
     }
 

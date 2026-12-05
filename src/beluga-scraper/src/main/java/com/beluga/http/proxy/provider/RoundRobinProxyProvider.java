@@ -5,9 +5,9 @@ import java.util.List;
 
 public class RoundRobinProxyProvider extends ProxyProvider {
 
-    private final List<String> proxies;
+    private final List<Proxy> proxies;
 
-    public RoundRobinProxyProvider(final List<String> proxies) {
+    public RoundRobinProxyProvider(final List<Proxy> proxies) {
         this.proxies = proxies;
     }
 

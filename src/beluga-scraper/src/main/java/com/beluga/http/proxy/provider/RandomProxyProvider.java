@@ -5,9 +5,9 @@ import java.util.List;
 
 public class RandomProxyProvider extends ProxyProvider {
 
-    private final List<String> proxies;
+    private final List<Proxy> proxies;
 
-    public RandomProxyProvider(final List<String> proxies) {
+    public RandomProxyProvider(final List<Proxy> proxies) {
         this.proxies = proxies;
     }
 
