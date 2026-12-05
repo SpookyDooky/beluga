@@ -23,6 +23,7 @@ public class ProxyValidator implements ConstraintValidator<Proxy, String> {
     private static final String INVALID_PORT_MESSAGE = "The proxy must contain a port between 1 and 65535";
     private static final String UNEXPECTED_PATH_MESSAGE = "The proxy must not contain a path, query or fragment";
     private static final String INVALID_CREDENTIALS_MESSAGE = "The proxy credentials must be in the form user:password";
+    private static final String UNSUPPORTED_SOCKS_AUTHENTICATION_MESSAGE = "Authentication is not supported for socks5 proxies";
 
     private static final Set<String> SUPPORTED_SCHEMES = Set.of(
             "http",
@@ -47,6 +48,7 @@ public class ProxyValidator implements ConstraintValidator<Proxy, String> {
             return isValidScheme(proxy, context) &&
                     isValidHost(proxy, context) &&
                     isValidPort(proxy, context) &&
+                    isSupportedAuthentication(proxy, context) &&
                     isValidCredentials(proxy, context) &&
                     isValidPath(proxy, context) &&
                     isValidQueryParameters(proxy, context) &&
@@ -98,6 +100,18 @@ public class ProxyValidator implements ConstraintValidator<Proxy, String> {
 
         addViolation(INVALID_PORT_MESSAGE, context);
         return false;
+    }
+
+    private boolean isSupportedAuthentication(final URI proxy,
+                                              final ConstraintValidatorContext context) {
+        final boolean isSocksProxy = "socks5".equalsIgnoreCase(proxy.getScheme());
+
+        if (isSocksProxy && proxy.getRawUserInfo() != null) {
+            addViolation(UNSUPPORTED_SOCKS_AUTHENTICATION_MESSAGE, context);
+            return false;
+        }
+
+        return true;
     }
 
     private boolean isValidCredentials(final URI proxy,

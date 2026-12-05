@@ -22,6 +22,7 @@ class ProxyValidatorTest {
     private static final String INVALID_PORT_MESSAGE = "The proxy must contain a port between 1 and 65535";
     private static final String UNEXPECTED_PATH_MESSAGE = "The proxy must not contain a path, query or fragment";
     private static final String INVALID_CREDENTIALS_MESSAGE = "The proxy credentials must be in the form user:password";
+    private static final String UNSUPPORTED_SOCKS_AUTHENTICATION_MESSAGE = "Authentication is not supported for socks5 proxies";
 
     @Mock(answer = RETURNS_DEEP_STUBS)
     private ConstraintValidatorContext context;
@@ -56,7 +57,7 @@ class ProxyValidatorTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "http://alice:secret@proxy.example.com:3128",
-            "socks5://alice:secret@[2001:db8::1]:1080",
+            "http://alice:secret@[2001:db8::1]:3128",
             "http://alice:s3cr%40t%3Ax@proxy.example.com:3128"
     })
     void shouldBeValidForProxyWithCredentials(final String proxy) {
@@ -136,5 +137,17 @@ class ProxyValidatorTest {
     void shouldBeInvalidForIncompleteCredentials(final String proxy) {
         assertFalse(validator.isValid(proxy, context));
         verify(context).buildConstraintViolationWithTemplate(INVALID_CREDENTIALS_MESSAGE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "socks5://alice:secret@proxy.example.com:1080",
+            "SOCKS5://alice:secret@proxy.example.com:1080",
+            "socks5://alice:secret@[2001:db8::1]:1080",
+            "socks5://alice@proxy.example.com:1080"
+    })
+    void shouldBeInvalidForSocksProxyWithCredentials(final String proxy) {
+        assertFalse(validator.isValid(proxy, context));
+        verify(context).buildConstraintViolationWithTemplate(UNSUPPORTED_SOCKS_AUTHENTICATION_MESSAGE);
     }
 }
