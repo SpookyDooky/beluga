@@ -1,5 +1,6 @@
 package com.beluga.properties.http.proxy;
 
+import com.beluga.properties.http.proxy.validation.annotation.ValidProxyFile;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.validation.annotation.Validated;
@@ -13,6 +14,7 @@ import static com.beluga.properties.http.proxy.ProxyRotationStrategy.ROUND_ROBIN
 public class ProxyRotationProperties {
 
     @NotBlank
+    @ValidProxyFile
     private String file;
     @NotNull
     private ProxyRotationStrategy strategy = ROUND_ROBIN;
