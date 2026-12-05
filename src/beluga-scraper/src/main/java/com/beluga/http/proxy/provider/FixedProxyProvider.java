@@ -1,17 +1,17 @@
 package com.beluga.http.proxy.provider;
 
-import java.net.Proxy;
+import com.beluga.http.proxy.model.ProxyConfiguration;
 
 public class FixedProxyProvider extends ProxyProvider {
 
-    private final Proxy proxy;
+    private final ProxyConfiguration proxy;
 
-    public FixedProxyProvider(final Proxy proxy) {
+    public FixedProxyProvider(final ProxyConfiguration proxy) {
         this.proxy = proxy;
     }
 
     @Override
-    public Proxy getProxy() {
+    public ProxyConfiguration getProxy() {
         return null;
     }
 }

@@ -1,7 +1,7 @@
 package com.beluga.http.proxy.provider;
 
-import java.net.Proxy;
+import com.beluga.http.proxy.model.ProxyConfiguration;
 
 public abstract class ProxyProvider {
-    public abstract Proxy getProxy();
+    public abstract ProxyConfiguration getProxy();
 }
