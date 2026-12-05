@@ -9,6 +9,7 @@ public class ScrapingConfiguration {
 
 	private Long id;
 	private String itemSelector;
+	private boolean storeSource;
 	private final List<ExtractionConfiguration> extractionConfigurations = new ArrayList<>();
 	
 	public Long getId() {
@@ -25,6 +26,14 @@ public class ScrapingConfiguration {
 	
 	public void setItemSelector(final String itemSelector) {
 		this.itemSelector = itemSelector;
+	}
+
+	public boolean isStoreSource() {
+		return storeSource;
+	}
+	
+	public void setStoreSource(final boolean storeSource) {
+		this.storeSource = storeSource;
 	}
 	
 	public List<ExtractionConfiguration> getExtractionConfigurations() {

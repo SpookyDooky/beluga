@@ -30,6 +30,7 @@ it. Replacing a job also removes the records of its previous executions, and the
     * [beluga.jobs[].execution.tasks-per-second](#belugajobsexecutiontasks-per-second)
   * [Scraping configuration](#scraping-configuration)
     * [beluga.jobs[].scraping.item-selector](#belugajobsscrapingitem-selector)
+    * [beluga.jobs[].scraping.store-source](#belugajobsscrapingstore-source)
   * [Data point configuration](#data-point-configuration)
     * [beluga.jobs[].scraping.data-points[]](#belugajobsscrapingdata-points)
   * [Attribute data point configuration](#attribute-data-point-configuration)
@@ -89,6 +90,13 @@ Configure either `urls` or `url-file`. When `urls` contains at least one URL, `u
 - **Type:** string
 - **Required:** true
 - **Description:** CSS selector for an element
+
+### `beluga.jobs[].scraping.store-source`
+- **Type:** boolean
+- **Required:** false
+- **Default:** true
+- **Description:** Whether the source document of each task is stored as `source.html` next to `data.json`. Set it to
+  `false` to save storage when you only need the extracted data.
 
 ## Data point configuration
 
@@ -184,6 +192,7 @@ beluga:
         tasks-per-second: 1
       scraping:
         item-selector: "div.product"
+        store-source: true
         data-points:
           - text:
               selector: p.price

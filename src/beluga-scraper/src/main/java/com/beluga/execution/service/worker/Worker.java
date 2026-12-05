@@ -84,6 +84,9 @@ public class Worker {
     private void publishScrapingResultEvents(final Task task,
                                              final ScrapingResult scrapingResult) {
         applicationEventPublisher.publishEvent(TaskResultEvent.of(task, "data.json", new JsonPayload(scrapingResult.getResult())));
-        applicationEventPublisher.publishEvent(TaskResultEvent.of(task, "source.html", new StringPayload(scrapingResult.getRawPage())));
+
+        if (task.getScrapingConfiguration().isStoreSource()) {
+            applicationEventPublisher.publishEvent(TaskResultEvent.of(task, "source.html", new StringPayload(scrapingResult.getRawPage())));
+        }
     }
 }

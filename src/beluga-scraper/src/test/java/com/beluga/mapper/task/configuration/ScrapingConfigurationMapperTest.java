@@ -12,6 +12,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.instancio.Select.field;
 import static org.instancio.settings.Keys.COLLECTION_MAX_SIZE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +32,7 @@ class ScrapingConfigurationMapperTest {
     void shouldMap() {
         final ScrapingDefinition scrapingDefinition = Instancio.of(ScrapingDefinition.class)
                 .withSetting(COLLECTION_MAX_SIZE, 1)
+                .set(field(ScrapingDefinition::isStoreSource), true)
                 .create();
         scrapingDefinition.getExtractionDefinitions().add(mock(TextExtractionDefinition.class));
 
@@ -40,6 +42,7 @@ class ScrapingConfigurationMapperTest {
         final ScrapingConfiguration scrapingConfiguration = scrapingConfigurationMapper.map(scrapingDefinition);
 
         assertEquals(scrapingDefinition.getItemSelector(),  scrapingConfiguration.getItemSelector());
+        assertEquals(scrapingDefinition.isStoreSource(), scrapingConfiguration.isStoreSource());
         assertEquals(1, scrapingConfiguration.getExtractionConfigurations().size());
         assertTrue(scrapingConfiguration.getExtractionConfigurations().contains(extractionConfiguration));
     }

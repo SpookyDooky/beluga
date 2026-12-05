@@ -226,6 +226,39 @@ class BelugaScraperPropertiesTest {
 		});
 	}
 
+	@Test
+	void shouldStoreSourceByDefault() {
+		final List<String> properties = withPersistence(List.of(
+				"beluga.jobs[0].name=name",
+				"beluga.jobs[0].scraping.item-selector=selector",
+				"beluga.jobs[0].scraping.data-points[0].text.selector=selector",
+				"beluga.jobs[0].scraping.data-points[0].text.field=field"
+		));
+		
+		contextRunner.withPropertyValues(properties.toArray(new String[0])).run(context -> {
+			assertThat(context).hasNotFailed();
+			assertThat(context.getBean(BelugaScraperProperties.class).getJobs().getFirst().getScraping().isStoreSource())
+					.isTrue();
+		});
+	}
+	
+	@Test
+	void shouldBindStoreSource() {
+		final List<String> properties = withPersistence(List.of(
+				"beluga.jobs[0].name=name",
+				"beluga.jobs[0].scraping.item-selector=selector",
+				"beluga.jobs[0].scraping.store-source=false",
+				"beluga.jobs[0].scraping.data-points[0].text.selector=selector",
+				"beluga.jobs[0].scraping.data-points[0].text.field=field"
+		));
+		
+		contextRunner.withPropertyValues(properties.toArray(new String[0])).run(context -> {
+			assertThat(context).hasNotFailed();
+			assertThat(context.getBean(BelugaScraperProperties.class).getJobs().getFirst().getScraping().isStoreSource())
+					.isFalse();
+		});
+	}
+	
 	@ParameterizedTest
 	@MethodSource
 	void shouldBeInvalidForMisconfiguredJobProperties(final List<String> properties, final String expectedInvalidField) {
