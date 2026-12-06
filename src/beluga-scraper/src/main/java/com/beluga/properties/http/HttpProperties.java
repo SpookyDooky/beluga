@@ -1,6 +1,6 @@
 package com.beluga.properties.http;
 
-import com.beluga.properties.http.proxy.FixedProxyProperties;
+import com.beluga.properties.http.proxy.ProxyProperties;
 import com.beluga.properties.http.user_agent.UserAgentProperties;
 import com.beluga.properties.http.validation.ValidMaxBodySize;
 import jakarta.validation.Valid;
@@ -25,7 +25,7 @@ public class HttpProperties {
     @Valid
     private UserAgentProperties userAgent;
     @Valid
-    private FixedProxyProperties proxy;
+    private ProxyProperties proxy;
 
     public Duration getTimeout() {
         return timeout;
@@ -55,11 +55,11 @@ public class HttpProperties {
         this.userAgent = userAgent;
     }
 
-    public FixedProxyProperties getProxy() {
+    public ProxyProperties getProxy() {
         return proxy;
     }
 
-    public void setProxy(final FixedProxyProperties proxy) {
+    public void setProxy(final ProxyProperties proxy) {
         this.proxy = proxy;
     }
 }
