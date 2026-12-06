@@ -13,6 +13,7 @@ public class RandomProxyProvider extends ProxyProvider {
     private final List<ProxyConfiguration> proxies;
 
     public RandomProxyProvider(final List<ProxyConfiguration> proxies) {
+        super();
         this.proxies = proxies;
     }
 

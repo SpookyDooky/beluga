@@ -14,6 +14,7 @@ public class RoundRobinProxyProvider extends ProxyProvider {
     private final List<ProxyConfiguration> proxies;
 
     public RoundRobinProxyProvider(final List<ProxyConfiguration> proxies) {
+        super();
         this.proxies = proxies;
     }
 

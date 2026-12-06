@@ -10,6 +10,7 @@ public class FixedProxyProvider extends ProxyProvider {
     private final ProxyConfiguration proxy;
 
     public FixedProxyProvider(final ProxyConfiguration proxy) {
+        super();
         this.proxy = proxy;
     }
 
