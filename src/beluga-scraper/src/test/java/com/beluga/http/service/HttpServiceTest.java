@@ -3,6 +3,9 @@ package com.beluga.http.service;
 import com.beluga.activity_logging.activitiy.RequestActivity;
 import com.beluga.activity_logging.event.ActivityEvent;
 import com.beluga.http.model.HttpResult;
+import com.beluga.http.proxy.model.ProxyConfiguration;
+import com.beluga.http.proxy.model.ProxyCredentials;
+import com.beluga.http.proxy.provider.ProxyProvider;
 import com.beluga.http.user_agent.provider.UserAgentProvider;
 import com.beluga.logging.ContextLogger;
 import com.beluga.properties.BelugaScraperProperties;
@@ -27,9 +30,12 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.util.unit.DataSize;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPOutputStream;
@@ -46,6 +52,11 @@ class HttpServiceTest {
 	private static final int MAX_BODY_SIZE = 100;
 	private static final Duration TIMEOUT = Duration.ofSeconds(1);
 	private static final String USER_AGENT = "Beluga-Test/1.0";
+	private static final ProxyConfiguration NO_PROXY = new ProxyConfiguration(Proxy.NO_PROXY, null);
+	/**
+	 * The host does not exist. It is only reachable through the proxy, which receives it as the request target.
+	 */
+	private static final String TARGET_URL = "http://beluga.test/page";
 
 	@Mock
 	private ContextLogger logger;
@@ -55,6 +66,8 @@ class HttpServiceTest {
 	private BelugaScraperProperties belugaScraperProperties;
 	@Mock
 	private UserAgentProvider userAgentProvider;
+	@Mock
+	private ProxyProvider proxyProvider;
 
 	@Captor
 	private ArgumentCaptor<ActivityEvent> activityEventCaptor;
@@ -73,7 +86,7 @@ class HttpServiceTest {
 				.create();
 		when(belugaScraperProperties.getHttp()).thenReturn(httpProperties);
 
-		httpService = new HttpService(logger, applicationEventPublisher, new TimingService(), belugaScraperProperties, userAgentProvider);
+		httpService = new HttpService(logger, applicationEventPublisher, new TimingService(), belugaScraperProperties, userAgentProvider, proxyProvider);
 	}
 
 	@AfterEach
@@ -84,6 +97,7 @@ class HttpServiceTest {
 	@Test
 	void shouldFetchPage() throws Exception {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(createResponse(200));
 		final URL url = server.url("/page").url();
 
@@ -101,6 +115,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnFinalUriWhenFollowingRedirects() throws Exception {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.code(302)
 				.addHeader("Location", "/page")
@@ -125,6 +140,7 @@ class HttpServiceTest {
 	})
 	void shouldNotReturnResultForErrorStatus(final int status) {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(createResponse(status));
 		final URL url = server.url("/page").url();
 
@@ -136,6 +152,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnResultWithoutContentTypeWhenHeaderIsMissing() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.body("file content")
 				.build());
@@ -157,6 +174,7 @@ class HttpServiceTest {
 	})
 	void shouldReturnNoCharsetWhenContentTypeHasNoSupportedCharset(final String contentType) {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.addHeader("Content-Type", contentType)
 				.body(PAGE)
@@ -172,6 +190,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnResultForContentTypeThatIsNotHtml() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		final Buffer image = new Buffer().write(new byte[]{(byte) 0x89, 'P', 'N', 'G'});
 		server.enqueue(new MockResponse.Builder()
 				.addHeader("Content-Type", "image/png")
@@ -189,6 +208,7 @@ class HttpServiceTest {
 	@Test
 	void shouldSendUserAgent() throws Exception {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(createResponse(200));
 		final URL url = server.url("/page").url();
 
@@ -201,6 +221,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnEmptyWhenContentLengthExceedsMaximumBodySize() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.body("a".repeat(MAX_BODY_SIZE + 1))
 				.build());
@@ -215,6 +236,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnEmptyWhenChunkedBodyExceedsMaximumBodySize() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.chunkedBody("a".repeat(MAX_BODY_SIZE + 1), 10)
 				.build());
@@ -229,6 +251,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnResultWhenBodyHasMaximumBodySize() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.chunkedBody("a".repeat(MAX_BODY_SIZE), 10)
 				.build());
@@ -243,6 +266,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnEmptyWhenBodyIsNotReceivedWithinTimeout() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.body(PAGE)
 				.bodyDelay(TIMEOUT.toMillis() * 3, TimeUnit.MILLISECONDS)
@@ -258,6 +282,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnEmptyWhenBodyIsNotCompleteWithinTimeout() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(new MockResponse.Builder()
 				.body("a".repeat(20))
 				.throttleBody(1, 200, TimeUnit.MILLISECONDS)
@@ -273,6 +298,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnEmptyWhenConnectionIsRefused() {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		final URL url = closedServerUrl();
 
 		final Optional<HttpResult> httpResult = httpService.get(url);
@@ -284,6 +310,7 @@ class HttpServiceTest {
 	@Test
 	void shouldEncodeUrlWithCharactersThatAreNotAllowedInUri() throws Exception {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		server.enqueue(createResponse(200));
 		final URL url = new URL(server.url("/").url(), "page with spaces");
 
@@ -297,6 +324,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnDecompressedBodyForGzipResponse() throws Exception {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		final Buffer compressedBody = new Buffer();
 		try (final GZIPOutputStream gzipOutputStream = new GZIPOutputStream(compressedBody.outputStream())) {
 			gzipOutputStream.write(PAGE.getBytes(StandardCharsets.UTF_8));
@@ -322,6 +350,7 @@ class HttpServiceTest {
 	@Test
 	void shouldReturnEmptyWhenSchemeIsNotSupported() throws Exception {
 		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(NO_PROXY);
 		final URL url = new URL("ftp://localhost/file");
 
 		final Optional<HttpResult> httpResult = httpService.get(url);
@@ -330,12 +359,84 @@ class HttpServiceTest {
 		assertRequestActivityPublished(url, false);
 	}
 
+	@Test
+	void shouldSendRequestThroughProxy() throws Exception {
+		final ProxyConfiguration proxyConfiguration = Instancio.of(ProxyConfiguration.class)
+				.set(field(ProxyConfiguration::getProxy), createHttpProxy())
+				.set(field(ProxyConfiguration::getCredentials), null)
+				.create();
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(proxyConfiguration);
+		server.enqueue(createResponse(200));
+		final URL url = new URL(TARGET_URL);
+
+		final Optional<HttpResult> httpResult = httpService.get(url);
+
+		assertTrue(httpResult.isPresent());
+		assertEquals(url.toURI(), httpResult.get().getUri());
+		final RecordedRequest recordedRequest = server.takeRequest();
+		assertEquals(TARGET_URL, recordedRequest.getTarget());
+		assertEquals("beluga.test", recordedRequest.getHeaders().get("Host"));
+	}
+
+	@Test
+	void shouldSendProxyCredentialsWhenProxyRequiresAuthentication() throws Exception {
+		final ProxyCredentials credentials = Instancio.create(ProxyCredentials.class);
+		final ProxyConfiguration proxyConfiguration = Instancio.of(ProxyConfiguration.class)
+				.set(field(ProxyConfiguration::getProxy), createHttpProxy())
+				.set(field(ProxyConfiguration::getCredentials), credentials)
+				.create();
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(proxyConfiguration);
+		server.enqueue(new MockResponse.Builder()
+				.code(407)
+				.addHeader("Proxy-Authenticate", "Basic realm=\"beluga\"")
+				.build());
+		server.enqueue(createResponse(200));
+		final URL url = new URL(TARGET_URL);
+
+		final Optional<HttpResult> httpResult = httpService.get(url);
+
+		assertTrue(httpResult.isPresent());
+		assertNull(server.takeRequest().getHeaders().get("Proxy-Authorization"));
+		final String encodedCredentials = Base64.getEncoder()
+				.encodeToString((credentials.getUsername() + ":" + credentials.getPassword()).getBytes(StandardCharsets.UTF_8));
+		assertEquals("Basic " + encodedCredentials, server.takeRequest().getHeaders().get("Proxy-Authorization"));
+	}
+
+	@Test
+	void shouldNotSendProxyCredentialsWhenServerRequiresAuthentication() throws Exception {
+		final ProxyConfiguration proxyConfiguration = Instancio.of(ProxyConfiguration.class)
+				.set(field(ProxyConfiguration::getProxy), createHttpProxy())
+				.create();
+		when(userAgentProvider.getUserAgent()).thenReturn(USER_AGENT);
+		when(proxyProvider.getProxy()).thenReturn(proxyConfiguration);
+		server.enqueue(new MockResponse.Builder()
+				.code(401)
+				.addHeader("WWW-Authenticate", "Basic realm=\"beluga\"")
+				.build());
+		final URL url = new URL(TARGET_URL);
+
+		final Optional<HttpResult> httpResult = httpService.get(url);
+
+		assertTrue(httpResult.isEmpty());
+		assertEquals(1, server.getRequestCount());
+		assertNull(server.takeRequest().getHeaders().get("Authorization"));
+	}
+
 	private MockResponse createResponse(final int status) {
 		return new MockResponse.Builder()
 				.code(status)
 				.addHeader("Content-Type", "text/html; charset=utf-8")
 				.body(PAGE)
 				.build();
+	}
+
+	/**
+	 * Creates an HTTP proxy that points to the mock server, so the mock server receives the requests as the proxy.
+	 */
+	private Proxy createHttpProxy() {
+		return new Proxy(Proxy.Type.HTTP, new InetSocketAddress(server.getHostName(), server.getPort()));
 	}
 
 	/**
