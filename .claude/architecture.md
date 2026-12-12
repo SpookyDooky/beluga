@@ -36,7 +36,8 @@ Beluga is a general-purpose web scraping engine: a Spring Boot 4.1 / Java 21 ser
 - **Starting a job** creates an *execution*. Every active task URL is fetched and parsed with jsoup at a rate-limited pace, and the
   configured data points are extracted from each item on the page.
 - **Results** (`data.json` and `source.html` per task) are written to the file system or S3-compatible storage.
-- **Run state** (queues and counters) lives **in memory in a single instance**.
+- **Run state**: task statuses live in the database, and a run claims its tasks from there one at a time. The run's
+  configuration snapshot and its in-flight counter live **in memory in a single instance**.
 - **Configuration and history** (definitions, executions, result file index, activity log) live in SQLite or PostgreSQL.
 
 ### Main pieces
@@ -47,7 +48,7 @@ Beluga is a general-purpose web scraping engine: a Spring Boot 4.1 / Java 21 ser
         │ start / stop / pause / resume                                │ status updates (event handlers)
         ▼                                                              │
  JobService ──► runtime Job/Task snapshot ──► JobExecutorService ──► Worker ──► ScrapingService ──► HttpService (jsoup)
-                                               (queue + rate limit)    │
+                                          (claim from DB + rate limit) │
                                                                        │ Spring application events
                                                                        ▼
                                    ResultStorageService ──► ResultDataStoreProvider (FILE_SYSTEM | S3)
@@ -109,14 +110,13 @@ calls ([§4.3](#43-execution-event-driven)).
 | `api/execution` | Start, stop, pause and resume, plus execution history. `ExecutionApiService` hands off to the executor. |
 | `api/results` | Result retrieval, paged results, file listing and download. |
 | `api/exception` | `GlobalExceptionHandler`, `ErrorResponseDtoFactory`, `ErrorResponseDto`. |
-| `service/job` | `JobDefinitionService` (repository facade and task add/deactivate), `JobService` (builds executions and runtime snapshots), `JobExecutionService`, `JobRegistrar` (saves YAML jobs at startup). |
+| `service/job` | `JobDefinitionService` (repository facade, task add/deactivate and execution status changes), `JobService` (creates executions and their task rows, and builds runtime snapshots), `JobExecutionService`, `JobRegistrar` (saves YAML jobs at startup). |
 | `service/task` | `TaskDefinitionService`, `TaskExecutionService`, and `TaskExecutionEventHandler`, which persists task status and `ResultFile` rows from events. |
 | `service/results` | `ResultFileService`. |
 | `model/job_definition/**` | Definition entities: `JobDefinition`, `ScrapingDefinition`, `ExecutionDefinition`, the `ExtractionDefinition` hierarchy, `ExtractionType`. |
 | `model/` (other) | `JobExecution`, `ResultFile`, `JobStatus`, `CompressionType`; `model/event/storable` (payloads). |
 | `execution/model/job`, `execution/model/task` | **Runtime** snapshots `Job`, `Task`, `ScrapingConfiguration` and the runtime `ExtractionConfiguration` hierarchy. **Note:** the JPA entities `TaskDefinition` and `TaskExecution` and the enum `TaskStatus` also live in `execution/model/task`. |
-| `execution/service/job` | `JobExecutorService` (queue, dispatch and completion), `JobEventHandler` (job status), `JobScheduler` (restart recovery). |
-| `execution/service/task` | `JobTaskQueue`. |
+| `execution/service/job` | `JobExecutorService` (claiming, dispatch and completion), `JobEventHandler` (job status), `JobScheduler` (restart recovery). |
 | `execution/service/worker` | `Worker` (one task per async call); `rate_limiting/JitterRateLimiter`. |
 | `execution/event/**` | Job, task and task-result events ([§4.4](#44-event-catalogue)). |
 | `scraping` | `ScrapingService` (extraction) and `model/ScrapingResult`. |
@@ -143,7 +143,7 @@ The same concepts exist in four separate type hierarchies, connected by MapStruc
 | API DTOs | `api/*/dto` | `WriteJobDefinitionDto`, `ReadJobDefinitionDto`, `Write*/Read*ExtractionConfigurationDto` | Per request |
 | YAML properties | `properties/` | `JobProperties`, `ExtractionConfigurationProperties` | Startup |
 | JPA entities | `model/`, `execution/model/task` | `JobDefinition`, `JobExecution`, `TaskDefinition`, `TaskExecution`, `*ExtractionDefinition` | Persisted |
-| Runtime snapshot | `execution/model` | `Job`, `Task`, `*ExtractionConfiguration` | One execution run, in memory |
+| Runtime snapshot | `execution/model` | `Job`, `Task`, `*ExtractionConfiguration` | `Job`: one execution run; `Task`: one claimed task. In memory |
 
 **Extraction types** (`ATTRIBUTE`, `DESCRIPTION_LIST`, `HTML`, `IMAGE`, `TEXT`) are mirrored in every layer, and each layer
 dispatches on type differently:
@@ -214,15 +214,18 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 
 | Transition | Where |
 | --- | --- |
-| Job → PLANNED (created) | `JobService.createJobByJobDefinitionId` |
+| Job → PLANNED (created), with its tasks PLANNED | `JobService.createJobByJobDefinitionId` (one `INSERT … SELECT` for the tasks) |
 | Job PLANNED → ACTIVE | `JobEventHandler#onJobStartedEvent` → `JobDefinitionService.activateJobExecution`. Skipped unless the execution is PLANNED (it is already ACTIVE after a resume or recovery, or was paused or stopped before the run). |
-| Job ACTIVE → COMPLETED | `JobEventHandler#onJobFinishedEvent` → `JobDefinitionService.completeJobExecution`. A PAUSING execution (paused just as its last tasks finished) is completed too, because all its tasks are done; any other status is skipped and logged. This happens **even if every task failed**. |
+| Job ACTIVE → COMPLETED | `JobEventHandler#onJobFinishedEvent` → `JobDefinitionService.finishJobExecutionRun`, once the run has no PLANNED tasks left and none running. A PAUSING execution without PAUSED tasks (paused just as its last tasks finished) is completed too, because all its tasks are done; STOPPED and other statuses are skipped and logged. This happens **even if every task failed**. |
 | Job → PAUSING / STOPPED | `ExecutionApiService.pause/stop` |
-| Job PAUSING → PAUSED | `JobEventHandler#onJobInterruptedEvent` → `JobDefinitionService.finishPausingJobExecution`, once the paused run has no tasks running. Skipped and logged unless the execution is PAUSING (it may have been stopped meanwhile). At startup, `JobScheduler` moves PAUSING executions to PAUSED. |
+| Job PAUSING → PAUSED | `JobEventHandler#onJobFinishedEvent` → `JobDefinitionService.finishJobExecutionRun`, when the execution is PAUSING and has PAUSED tasks. Decided under the job definition lock, so a pause that was still committing when the run ended is seen. At startup, `JobScheduler` moves PAUSING executions to PAUSED. |
 | Job PAUSED → ACTIVE | `ExecutionApiService.resume` (only from PAUSED, even though PLANNED → ACTIVE is a valid transition) |
+| Task PLANNED → ACTIVE (claimed) | `JobExecutorService` → `TaskExecutionService.claimNextPlannedTask` |
 | Task → ACTIVE (+ `executedAt`) / COMPLETED / FAILED | `TaskExecutionEventHandler` |
-| Task → STOPPED / PAUSED (queued tasks) | `JobExecutorService.stop/pause` → `TaskExecutionService.setStatusById` |
-| Task PAUSED → STOPPED (stopping a PAUSING or PAUSED execution) | `ExecutionApiService.stop` |
+| Task PLANNED → PAUSED | `ExecutionApiService.pause` (one update query) |
+| Task PLANNED / PAUSED → STOPPED | `ExecutionApiService.stop` (one update query) |
+| Task PAUSED → PLANNED | `ExecutionApiService.resume` (one update query) |
+| Task ACTIVE → PLANNED (tasks cut off by a restart while their execution was PLANNED or ACTIVE) | `JobScheduler.startOutstandingJobs` |
 | Task ACTIVE → PAUSED (tasks cut off by a restart while their execution was PAUSING) | `JobScheduler.startOutstandingJobs` |
 
 **Transactions**
@@ -231,7 +234,7 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 - `JobController` and `TaskController` put `@Transactional` on handler methods. `ExecutionController` and
   `ResultsController` rely on transactional services.
 - Many read helpers use `propagation = MANDATORY`, so they **must** be called inside a transaction. This includes
-  `JobDefinitionService.getById/findById`, `TaskExecutionService.*`, `ResultFileService.*`, `JobService.createActiveJob`
+  `JobDefinitionService.getById/findById`, most of `TaskExecutionService` (not `claimNextPlannedTask` and `hasTasksWithStatus`, which run in their own transaction), `ResultFileService.*`, `JobService.createJob`
   and `TaskResultDtoMapper.map`.
 - Exactly one `transactionManager` bean exists, from whichever backend config is active.
 
@@ -510,30 +513,31 @@ time.
    PAUSING or PAUSED), it throws `JobAlreadyRunningException` (409).
 2. Otherwise `JobService.createJobByJobDefinitionId`:
    - creates `JobExecution(PLANNED)` and saves it to get its id;
-   - creates one `TaskExecution` per **active** `TaskDefinition`;
-   - builds the runtime `Job` and `Task`s with `JobMapper`/`TaskMapper`, setting `Job.id` to the JobExecution id and
-     each `Task.id` to its TaskExecution id.
-3. Hand-off: `JobExecutorService.enqueue(job)` runs right away, inside the transaction. A
-   `TransactionSynchronization.afterCompletion` then calls `JobExecutorService.execute(job)` after a commit, so the
-   async thread sees the committed rows, or `discard(job id)` after a rollback.
+   - creates one PLANNED `TaskExecution` per **active** `TaskDefinition` with a single `INSERT … SELECT`, without
+     loading the task definitions;
+   - builds the runtime `Job` with `JobMapper`, setting `Job.id` to the JobExecution id. The `Job` holds a snapshot of
+     the execution and scraping configuration, used for the whole run. It holds no tasks.
+3. Hand-off: a `TransactionSynchronization.afterCommit` calls `JobExecutorService.execute(job)`, so the async thread
+   sees the committed task rows. Nothing is kept in memory before the commit, so a rollback needs no clean-up.
 4. Returns the new execution, which the controller returns as 201 with a `Location` header.
 
 **Pause / stop** look up the execution in the path (`JobDefinition.getExecutionById`, `JobExecutionNotFoundException` →
-404), call `transitionTo(PAUSING/STOPPED)`, save, and call `JobExecutorService.pause/stop`. Stopping a PAUSING or PAUSED
-execution also sets its PAUSED tasks to STOPPED, because they are no longer queued.
+404), call `transitionTo(PAUSING/STOPPED)`, save, and change the task statuses with one update query: pause sets the
+PLANNED tasks to PAUSED, stop sets the PLANNED and PAUSED tasks to STOPPED. The executor is not called: the run finds no
+PLANNED task to claim and ends ([§4.3](#43-execution-event-driven)).
 
 **Resume** only accepts a PAUSED execution, so it returns 409 while the execution is still PAUSING. That is
-deliberate: until then the previous run is still registered in the executor, and a second run of the same execution
-would share its in-memory state. It sets ACTIVE, builds a job from the execution's PAUSED tasks with
-`JobService.createResumedJob` (an empty job when there are none, so the execution still reaches COMPLETED), and hands it
-off like start, with the **same** JobExecution id.
+deliberate: until then the previous run is still running, and a second run of the same execution would claim from the
+same tasks and share its in-flight counter. It sets ACTIVE, sets the PAUSED tasks back to PLANNED with one update query,
+builds a job with `JobService.createJob`, and hands it off like start, with the **same** JobExecution id. A job with no
+tasks left still runs, so the execution reaches COMPLETED.
 
-**Startup recovery.** `JobScheduler.startOutstandingJobs` (`@Async`, on `ApplicationReadyEvent`) first moves every
-PAUSING execution to PAUSED and sets its ACTIVE tasks (cut off by the restart) back to PAUSED, so a resume runs them
-again. It then re-runs every execution
-in PLANNED or ACTIVE, using `JobService.createActiveJob`, then `enqueue` and `execute`. That includes its PLANNED, PAUSED and ACTIVE tasks, so tasks
-that were in flight are scraped again. PAUSED executions are left alone. A job with no tasks still runs, so that it
-reaches COMPLETED.
+**Startup recovery.** `JobScheduler.startOutstandingJobs` (`@Async`, `@Transactional`, on `ApplicationReadyEvent`)
+first moves every PAUSING execution to PAUSED and sets its ACTIVE tasks (cut off by the restart) back to PAUSED with an
+update query, so a resume runs them again. For every execution in PLANNED or ACTIVE it then sets the ACTIVE tasks back
+to PLANNED with an update query, so tasks that were in flight are scraped again, and builds a job with
+`JobService.createJob`. The jobs are executed after the transaction commits. PAUSED executions are left alone. A job
+with no tasks left still runs, so that it reaches COMPLETED.
 
 **YAML jobs.** `JobRegistrar` is an `ApplicationRunner`, so Spring runs it on the main thread before it publishes
 `ApplicationReadyEvent`. It therefore always finishes before startup recovery begins, and an exception stops startup.
@@ -551,17 +555,16 @@ save leaves the job deleted.
 
 | # | Step | Thread |
 | --- | --- | --- |
-| 0 | `JobExecutorService.enqueue(Job)` offers all tasks to `JobTaskQueue`, clears `job.tasks`, registers the job in `jobIdJobMap`, and sets `jobActiveTasks[id] = 0`. | caller, inside its transaction ([§4.2](#42-request-flows-before-the-executor)) |
-| 1 | `JobExecutorService.execute(Job)` (`@Async`) runs the enqueued job. If it was paused or stopped since `enqueue` (its id is in `interruptedJobs`), it publishes `JobInterruptedEvent`, removes the job and returns. | async (holds one pool thread for the whole job) |
+| 1 | `JobExecutorService.execute(Job)` (`@Async`), called after the commit that created, resumed or recovered the execution ([§4.2](#42-request-flows-before-the-executor)), sets `jobActiveTasks[id] = 0`. | async (holds one pool thread for the whole job) |
 | 2 | Publishes `JobStartedEvent` → `JobEventHandler` sets the execution to ACTIVE if it is still PLANNED. | same, synchronous |
-| 3 | Creates a `JitterRateLimiter(tasksPerSecond)`. While the queue isn't empty: `acquire()`, `pollTask`, increment the counter, call `Worker.execute(task)`. | same |
+| 3 | Creates a `JitterRateLimiter(tasksPerSecond)`. Then, in a loop: `acquire()`, then `TaskExecutionService.claimNextPlannedTask` claims the execution's unlocked PLANNED task with the lowest id in its own transaction (an id-only `SELECT … FOR NO KEY UPDATE SKIP LOCKED`, an update to ACTIVE, and a select of its URL into a `ClaimedTask`, so no entities are loaded). If there is none, the loop ends. Otherwise it increments the counter, builds the `Task` from the `Job`'s snapshot and the `ClaimedTask` (`TaskMapper`), and calls `Worker.execute(task)`. | same |
 | 4 | `Worker.execute` (`@Async`) establishes the MDC, then publishes `TaskStartedEvent` → `TaskExecutionEventHandler#onTaskStarted` (ACTIVE plus `executedAt`), and an `ActivityEvent(TaskStartedActivity)`. | async worker; status update is synchronous and transactional |
 | 5 | `ScrapingService.scrape` → `HttpService` (publishes `RequestActivity`). | worker |
 | 6 | Publishes `TaskResultEvent` for `data.json` and, when `storeSource` is on, for `source.html` → `ResultStorageService` (`@Async`) → provider → `TaskResultStoredEvent` → `TaskExecutionEventHandler#onTaskResultStored` (`@Async`) inserts a `ResultFile`. | async |
 | 7 | Publishes `ActivityEvent(TaskCompletedActivity)`, then `TaskCompletedEvent` → `TaskExecutionEventHandler#onTaskCompleted` (synchronous, COMPLETED) and `JobExecutorService#onTaskCompletedEvent` (`@Async`, decrements the counter). | worker + async |
 | 7' | **On any exception in 4–7:** the error is logged, then `TaskFailedEvent` → `onTaskFailed` (synchronous, FAILED) and `JobExecutorService#onTaskFailedEvent` (`@Async`, decrements the counter). No result events and no failure activity. | worker |
-| 8 | After the queue drains, `waitForAllTasksToFinish` polls the counter every **100 ms** until it reaches 0. | job thread |
-| 9 | If the job id is in `interruptedJobs`, publishes `JobInterruptedEvent` → `JobEventHandler` sets PAUSED if the execution is PAUSING. Otherwise publishes `JobFinishedEvent` → `JobEventHandler` sets COMPLETED if the execution is still ACTIVE or PAUSING. It then removes the job from `jobIdJobMap`, `jobActiveTasks` and `interruptedJobs`. | job thread, synchronous |
+| 8 | Once no PLANNED task is left, `waitForAllTasksToFinish` polls the counter every **100 ms** until it reaches 0. | job thread |
+| 9 | Removes the counter, then publishes `JobFinishedEvent` → `JobEventHandler` → `JobDefinitionService.finishJobExecutionRun`, which decides under the job definition lock: ACTIVE → COMPLETED; PAUSING with PAUSED tasks → PAUSED; PAUSING without them → COMPLETED; any other status (STOPPED) is left alone. | job thread, synchronous |
 
 **Consequences of the async storage step**
 
@@ -572,29 +575,24 @@ save leaves the job deleted.
 
 **Pause / stop / resume**
 
-- **Pause:** `ExecutionApiService.pause` sets the execution to PAUSING, then `JobExecutorService.pause` does three things:
-  - marks the job as interrupted, only if it is registered (enqueued and not finished);
-  - removes its queue;
-  - sets the queued tasks to PAUSED.
-
-  In-flight tasks finish normally. The dispatch loop exits because a missing queue counts as empty, and the waiter
-  publishes `JobInterruptedEvent` instead of `JobFinishedEvent`, which moves the execution from PAUSING to PAUSED. The
-  dispatch loop only notices the missing queue after its current rate-limiter wait, so for a job with a low rate an
-  execution can stay PAUSING for up to one task interval even with nothing in flight. Because the job is enqueued inside the start or resume transaction, a pause always
-  finds its queue, even before `execute` runs; `execute` then skips the run.
-- **Stop:** the same as pause, with STOPPED instead; the `JobInterruptedEvent` of a stopped run changes nothing. When
-  the execution was already PAUSING or PAUSED there is no queue left, so `ExecutionApiService.stop` sets its PAUSED
-  tasks to STOPPED itself.
-- **Resume:** only acts on a PAUSED execution. It sets ACTIVE, builds a job from the PAUSED tasks, and hands it off
-  (`enqueue`, then `execute` after commit) with the **same** JobExecution id.
+- **Pause:** `ExecutionApiService.pause` sets the execution to PAUSING and its PLANNED tasks to PAUSED with one update
+  query. In-flight tasks finish normally. The dispatch loop's next claim finds no PLANNED task and the loop ends; once
+  the in-flight tasks have finished, `finishJobExecutionRun` moves the execution from PAUSING to PAUSED. The loop only
+  claims again after its current rate-limiter wait, so for a job with a low rate an execution can stay PAUSING for up
+  to one task interval even with nothing in flight. A claim that races the pause either locked its row first, and the
+  task counts as in flight, or runs after the pause and finds no PLANNED task. A pause before the run starts works the
+  same way: the run finds nothing to claim.
+- **Stop:** sets the execution to STOPPED and its PLANNED and PAUSED tasks to STOPPED with one update query. The run
+  ends the same way; `finishJobExecutionRun` leaves a STOPPED execution alone.
+- **Resume:** only acts on a PAUSED execution. It sets ACTIVE and the PAUSED tasks back to PLANNED, and hands off a new
+  job (`execute` after commit) with the **same** JobExecution id.
 
 ### 4.4 Event catalogue
 
 | Event | Fields | Published by | Listeners | Mode |
 | --- | --- | --- | --- | --- |
 | `JobStartedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute` | `JobEventHandler#onJobStartedEvent` | sync |
-| `JobFinishedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#waitForAllTasksToFinish` | `JobEventHandler#onJobFinishedEvent` | sync |
-| `JobInterruptedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute` (interrupted before it ran), `#waitForAllTasksToFinish` (interrupted run has no tasks running) | `JobEventHandler#onJobInterruptedEvent` | sync |
+| `JobFinishedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute`, when the run has no PLANNED task left and none running (also after a pause or stop) | `JobEventHandler#onJobFinishedEvent` | sync |
 | `TaskStartedEvent` | jobDefinitionId, jobId (= JobExecution id), taskId (= TaskExecution id) | `Worker` | `TaskExecutionEventHandler#onTaskStarted` | sync, tx |
 | `TaskCompletedEvent` | same as above | `Worker` | `TaskExecutionEventHandler#onTaskCompleted` (sync, tx); `JobExecutorService#onTaskCompletedEvent` (async) | mixed |
 | `TaskFailedEvent` | same as above | `Worker` | `TaskExecutionEventHandler#onTaskFailed` (sync, tx); `JobExecutorService#onTaskFailedEvent` (async) | mixed |
@@ -610,10 +608,10 @@ order across `@Async` listeners is not guaranteed.
 
 | State | Type | Owner |
 | --- | --- | --- |
-| Per-job task queue | `ConcurrentHashMap<Long, ConcurrentLinkedQueue<Task>>` | `JobTaskQueue` |
-| Running jobs | `ConcurrentHashMap<Long, Job>` | `JobExecutorService.jobIdJobMap` |
 | Active-task counters | `ConcurrentHashMap<Long, AtomicInteger>` | `JobExecutorService.jobActiveTasks` |
-| Interrupted jobs | concurrent key set | `JobExecutorService.interruptedJobs` |
+| Configuration snapshot | `Job`, held by its run's thread | `JobExecutorService#execute` |
+
+Which tasks are left, paused or stopped is only kept in the database.
 
 - **Single executor:** `AsyncConfig.taskExecutor` is a `ThreadPoolTaskExecutor` with core 256, **queue capacity 0** and
   the default (unbounded) max pool size, wrapped in `CustomAsyncTaskExecutor`. **Every** `@Async` method shares this
@@ -637,8 +635,9 @@ These look odd but are deliberate. **Don't "fix" them** without discussing it fi
 
 ### Architectural invariants
 
-1. **One instance owns execution.** Job execution state lives in memory, so horizontal scaling isn't supported. Don't
-   add a second instance or move queue state without a design change.
+1. **One instance owns execution.** The in-flight counters live in memory, and tasks claimed by an instance that
+   crashes are only recovered by that instance's next startup, so horizontal scaling isn't supported. Don't add a second
+   instance without a design change.
 2. **Definitions and executions are separate concepts.** Never store run state on a definition, and never mutate a
    definition from the executor.
 3. **Runtime `Job` and `Task` are non-persistent snapshots.** Their ids are the `JobExecution` and `TaskExecution` ids,
@@ -649,16 +648,25 @@ These look odd but are deliberate. **Don't "fix" them** without discussing it fi
 
 ### Deliberate choices
 
-- **Start and resume enqueue inside the transaction but run `afterCompletion`.** The job is registered and its tasks
-  queued while the job definition row is locked, so a pause or stop that follows always finds them. The async executor
-  only runs after the commit, so it never reads uncommitted execution rows; a rollback discards the enqueued job.
+- **Start, resume and startup recovery run the job `afterCommit`.** The run claims its tasks from the database, so it
+  must only start once the task rows (and status changes) are committed. Nothing is put in memory before that, so a
+  rollback needs no clean-up.
+- **Claiming relies on a row lock.** `claimNextPlannedTask` locks the claimed row (`SELECT … FOR NO KEY UPDATE SKIP
+  LOCKED` on PostgreSQL) in its own transaction, so a claim and a pause or stop update on the same execution never both
+  take a task. Rows locked by an uncommitted pause or stop are skipped, so the claim can come back empty while PLANNED
+  rows still exist; the run then ends, and `finishJobExecutionRun` waits on the job definition lock for that pause or
+  stop. On SQLite the dialect leaves the lock out; that is safe because the single connection already serializes all
+  transactions.
+- **The end of a run is decided under the job definition lock, not by the executor.** The executor only knows that no
+  PLANNED task is left. Whether that is because the run is done, paused or stopped is read from the database by
+  `finishJobExecutionRun`, after any pause or stop that held the lock has committed.
+- **The in-flight counter is removed before `JobFinishedEvent`.** Handling the event can make the execution PAUSED, and a
+  resume then starts a new run of the same execution with a new counter, which the old run must not remove.
 - **Execution operations lock the job definition row** (`JobDefinitionRepository.findByIdForUpdate`,
   `PESSIMISTIC_WRITE`). This is what enforces one running execution per job: without it two simultaneous starts could
   both see no running execution. No database constraint backs the rule. On SQLite the lock adds nothing, because the
   single connection already serializes all transactions.
-- **`interruptedJobs` is only set for running jobs,** so a stale mark can't suppress a later `JobFinishedEvent`.
 - **An execution with zero tasks still runs through the executor,** so it reaches COMPLETED.
-- **`job.tasks` is cleared after enqueueing.** The queue is the source of truth while running.
 - **Rate limiting is per job, not per host.** Each running job gets its own `JitterRateLimiter(tasksPerSecond)`, so
   several jobs that target the same site add up their rates. This is intended. Per-host limiting is a possible future
   feature, not a missing one; don't flag it as a defect.
@@ -770,6 +778,6 @@ for both backends.
 
 ### Change execution flow or in-memory state
 
-Keep [the invariants](#architectural-invariants). The in-memory run state in `JobExecutorService` (`jobIdJobMap`,
-`jobActiveTasks`, `interruptedJobs`) and `JobTaskQueue` is shared by the dispatch loop, worker events and stop, pause
-and resume requests, so check every change against all of them.
+Keep [the invariants](#architectural-invariants). The task statuses in the database are shared by the dispatch loop
+(claims), worker events and stop, pause and resume requests (update queries), and `jobActiveTasks` by the dispatch loop
+and worker events, so check every change against all of them.
