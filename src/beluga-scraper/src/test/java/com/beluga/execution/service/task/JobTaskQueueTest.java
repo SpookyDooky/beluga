@@ -78,10 +78,16 @@ class JobTaskQueueTest {
 				.create();
 		jobTaskQueue.offerTask(task);
 		
-		final Collection<Task> remainingTasks = jobTaskQueue.clearTasks(task.getJob().getId());
+		final Collection<Task> remainingTasks = jobTaskQueue.clearTasks(task.getJob().getId())
+				.get();
 		
 		assertEquals(1, remainingTasks.size());
 		assertTrue(remainingTasks.contains(task));
 		assertTrue(jobTaskQueue.isQueueEmpty(task.getJob().getId()));
+	}
+
+	@Test
+	void shouldReturnEmptyOptionalForClearTasksIfNoTasksAreRegistered() {
+		assertTrue(jobTaskQueue.clearTasks(123L).isEmpty());
 	}
 }
