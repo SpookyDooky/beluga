@@ -296,6 +296,44 @@ class JobExecutorServiceTest {
 		verify(applicationEventPublisher).publishEvent(any(JobFinishedEvent.class));
 	}
 
+	@Test
+	void shouldRunResumedJobWhilePausedRunIsStillFinishingInFlightTasks() {
+		final Job job = createJob();
+		final Job resumedJob = Instancio.of(Job.class)
+				.set(field(Job::getId), job.getId())
+				.set(
+						field(Job::getExecutionConfiguration),
+						Instancio.of(ExecutionConfiguration.class)
+								.set(field(ExecutionConfiguration::getTasksPerSecond), 100)
+								.create()
+				).create();
+		final Task inFlightTask = mock();
+		final Task resumedTask = mock();
+
+		// The first run dispatches inFlightTask, which never completes, the resumed run dispatches resumedTask.
+		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(
+				false,
+				true,
+				false,
+				true
+		);
+		when(jobTaskQueue.pollTask(job.getId())).thenReturn(
+				Optional.of(inFlightTask),
+				Optional.of(resumedTask)
+		);
+
+		jobExecutorService.enqueue(job);
+		new Thread(() -> jobExecutorService.execute(job)).start();
+		// The first run has dispatched its task and is now waiting for it to finish.
+		verify(jobTaskQueue, timeout(5_000).times(2)).isQueueEmpty(job.getId());
+
+		jobExecutorService.pause(job.getId());
+		jobExecutorService.enqueue(resumedJob);
+		new Thread(() -> jobExecutorService.execute(resumedJob)).start();
+
+		verify(worker, timeout(5_000)).execute(resumedTask);
+	}
+
 	private Job createJob() {
 		return Instancio.of(Job.class)
 				.set(
