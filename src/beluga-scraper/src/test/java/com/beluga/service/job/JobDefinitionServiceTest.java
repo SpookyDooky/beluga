@@ -27,6 +27,7 @@ import java.util.Set;
 
 import static com.beluga.model.job_definition.JobStatus.ACTIVE;
 import static com.beluga.model.job_definition.JobStatus.COMPLETED;
+import static com.beluga.model.job_definition.JobStatus.PAUSED;
 import static com.beluga.model.job_definition.JobStatus.PLANNED;
 import static com.beluga.test_utils.TestReflectionUtility.assertAnnotationPresentOnMethod;
 import static org.instancio.Select.field;
@@ -233,6 +234,54 @@ class JobDefinitionServiceTest {
 
 		verify(jobExecution, never()).transitionTo(COMPLETED);
 		verify(repository, never()). save(any());
+	}
+
+	@Test
+	void shouldCompletePausingJobExecution() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+
+		final JobExecution jobExecution = mock();
+		when(jobExecution.isPausing()).thenReturn(true);
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+
+		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
+
+		verify(jobExecution).transitionTo(COMPLETED);
+		verify(repository).save(jobDefinition);
+	}
+
+	@Test
+	void shouldFinishPausingJobExecution() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+
+		final JobExecution jobExecution = mock();
+		when(jobExecution.isPausing()).thenReturn(true);
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+
+		jobDefinitionService.finishPausingJobExecution(jobDefinitionId, jobExecution.getId());
+
+		verify(jobExecution).transitionTo(PAUSED);
+		verify(repository).save(jobDefinition);
+	}
+
+	@Test
+	void shouldNotFinishPausingJobExecutionThatIsNotPausing() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+
+		final JobExecution jobExecution = mock();
+		when(jobExecution.isPausing()).thenReturn(false);
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+
+		jobDefinitionService.finishPausingJobExecution(jobDefinitionId, jobExecution.getId());
+
+		verify(jobExecution, never()).transitionTo(PAUSED);
+		verify(repository, never()).save(any());
 	}
 	
 	@Test

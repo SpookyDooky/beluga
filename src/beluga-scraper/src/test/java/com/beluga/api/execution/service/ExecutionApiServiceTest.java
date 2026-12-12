@@ -133,7 +133,7 @@ class ExecutionApiServiceTest {
 		
 		executionApiService.pause(jobDefinitionId, jobExecution.getId());
 		
-		assertEquals(PAUSED, jobExecution.getStatus());
+		assertEquals(PAUSING, jobExecution.getStatus());
 		verify(jobDefinitionService).save(jobDefinition);
 		verify(jobExecutorService).pause(jobExecution.getId());
 	}
@@ -201,6 +201,35 @@ class ExecutionApiServiceTest {
 				.create();
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PAUSED)
+				.set(field(JobExecution::getTasks), List.of(
+						pausedTask,
+						completedTask
+				))
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		
+		executionApiService.stop(jobDefinitionId, jobExecution.getId());
+		
+		assertEquals(STOPPED, jobExecution.getStatus());
+		assertEquals(TaskStatus.STOPPED, pausedTask.getStatus());
+		assertEquals(TaskStatus.COMPLETED, completedTask.getStatus());
+		verify(jobDefinitionService).save(jobDefinition);
+	}
+	
+	@Test
+	void shouldStopPausedTasksWhenStoppingPausingExecution() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		
+		final TaskExecution pausedTask = Instancio.of(TaskExecution.class)
+				.set(field(TaskExecution::getStatus), TaskStatus.PAUSED)
+				.create();
+		final TaskExecution completedTask = Instancio.of(TaskExecution.class)
+				.set(field(TaskExecution::getStatus), TaskStatus.COMPLETED)
+				.create();
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), PAUSING)
 				.set(field(JobExecution::getTasks), List.of(
 						pausedTask,
 						completedTask

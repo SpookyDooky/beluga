@@ -1,6 +1,7 @@
 package com.beluga.execution.service.job;
 
 import com.beluga.execution.event.job.JobFinishedEvent;
+import com.beluga.execution.event.job.JobInterruptedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.execution.event.task.TaskCompletedEvent;
 import com.beluga.execution.event.task.TaskFailedEvent;
@@ -83,6 +84,7 @@ public class JobExecutorService {
             throw new IllegalStateException("Job " + job.getId() + " has to be enqueued before it can be executed.");
         } else if (interruptedJobs.contains(job.getId())) {
             logger.info("Not executing job, it was interrupted before it started.");
+            eventPublisher.publishEvent(new JobInterruptedEvent(job.getJobDefinitionId(), job.getId()));
             removeJob(job.getId());
             return;
         }
@@ -119,8 +121,13 @@ public class JobExecutorService {
             }
         }
 
-        // An interrupted job is not finished.
-        if (!interruptedJobs.remove(jobId)) {
+        // An interrupted job is not finished, but it no longer has any tasks running.
+        if (interruptedJobs.remove(jobId)) {
+            eventPublisher.publishEvent(new JobInterruptedEvent(
+                    jobIdJobMap.get(jobId).getJobDefinitionId(),
+                    jobId
+            ));
+        } else {
             eventPublisher.publishEvent(new JobFinishedEvent(
                     jobIdJobMap.get(jobId).getJobDefinitionId(),
                     jobId

@@ -69,11 +69,14 @@ class JobExecutionTest {
     static Stream<Arguments> shouldTransitionTo() {
         return Stream.of(
                 Arguments.of(JobStatus.PLANNED, JobStatus.ACTIVE),
-                Arguments.of(JobStatus.PLANNED, JobStatus.PAUSED),
+                Arguments.of(JobStatus.PLANNED, JobStatus.PAUSING),
                 Arguments.of(JobStatus.PLANNED, JobStatus.STOPPED),
-                Arguments.of(JobStatus.ACTIVE, JobStatus.PAUSED),
+                Arguments.of(JobStatus.ACTIVE, JobStatus.PAUSING),
                 Arguments.of(JobStatus.ACTIVE, JobStatus.STOPPED),
                 Arguments.of(JobStatus.ACTIVE, JobStatus.COMPLETED),
+                Arguments.of(JobStatus.PAUSING, JobStatus.PAUSED),
+                Arguments.of(JobStatus.PAUSING, JobStatus.STOPPED),
+                Arguments.of(JobStatus.PAUSING, JobStatus.COMPLETED),
                 Arguments.of(JobStatus.PAUSED, JobStatus.ACTIVE),
                 Arguments.of(JobStatus.PAUSED, JobStatus.STOPPED)
         );
@@ -102,19 +105,27 @@ class JobExecutionTest {
     static Stream<Arguments> shouldNotTransitionTo() {
         return Stream.of(
                 Arguments.of(JobStatus.PLANNED, JobStatus.PLANNED),
+                Arguments.of(JobStatus.PLANNED, JobStatus.PAUSED),
                 Arguments.of(JobStatus.PLANNED, JobStatus.COMPLETED),
                 Arguments.of(JobStatus.ACTIVE, JobStatus.PLANNED),
                 Arguments.of(JobStatus.ACTIVE, JobStatus.ACTIVE),
+                Arguments.of(JobStatus.ACTIVE, JobStatus.PAUSED),
+                Arguments.of(JobStatus.PAUSING, JobStatus.PLANNED),
+                Arguments.of(JobStatus.PAUSING, JobStatus.ACTIVE),
+                Arguments.of(JobStatus.PAUSING, JobStatus.PAUSING),
                 Arguments.of(JobStatus.PAUSED, JobStatus.PLANNED),
+                Arguments.of(JobStatus.PAUSED, JobStatus.PAUSING),
                 Arguments.of(JobStatus.PAUSED, JobStatus.PAUSED),
                 Arguments.of(JobStatus.PAUSED, JobStatus.COMPLETED),
                 Arguments.of(JobStatus.STOPPED, JobStatus.PLANNED),
                 Arguments.of(JobStatus.STOPPED, JobStatus.ACTIVE),
+                Arguments.of(JobStatus.STOPPED, JobStatus.PAUSING),
                 Arguments.of(JobStatus.STOPPED, JobStatus.PAUSED),
                 Arguments.of(JobStatus.STOPPED, JobStatus.STOPPED),
                 Arguments.of(JobStatus.STOPPED, JobStatus.COMPLETED),
                 Arguments.of(JobStatus.COMPLETED, JobStatus.PLANNED),
                 Arguments.of(JobStatus.COMPLETED, JobStatus.ACTIVE),
+                Arguments.of(JobStatus.COMPLETED, JobStatus.PAUSING),
                 Arguments.of(JobStatus.COMPLETED, JobStatus.PAUSED),
                 Arguments.of(JobStatus.COMPLETED, JobStatus.STOPPED),
                 Arguments.of(JobStatus.COMPLETED, JobStatus.COMPLETED)
@@ -127,6 +138,7 @@ class JobExecutionTest {
             names = {
                     "PLANNED",
                     "ACTIVE",
+                    "PAUSING",
                     "PAUSED"
             }
     )
@@ -144,6 +156,7 @@ class JobExecutionTest {
 			names = {
 					"PLANNED",
 					"ACTIVE",
+					"PAUSING",
 					"PAUSED"
 			},
 			mode = EXCLUDE
@@ -155,6 +168,38 @@ class JobExecutionTest {
 
         assertFalse(jobExecution.isRunning());
     }
+
+	@ParameterizedTest
+	@EnumSource(
+			value = JobStatus.class,
+			names = {
+					"PAUSING"
+			},
+			mode = INCLUDE
+	)
+	void shouldBePausing(final JobStatus status) {
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), status)
+				.create();
+
+		assertTrue(jobExecution.isPausing());
+	}
+
+	@ParameterizedTest
+	@EnumSource(
+			value = JobStatus.class,
+			names = {
+					"PAUSING"
+			},
+			mode = EXCLUDE
+	)
+	void shouldNotBePausing(final JobStatus status) {
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), status)
+				.create();
+
+		assertFalse(jobExecution.isPausing());
+	}
 
 	@ParameterizedTest
 	@EnumSource(

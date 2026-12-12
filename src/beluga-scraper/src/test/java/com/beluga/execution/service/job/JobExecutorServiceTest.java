@@ -1,6 +1,7 @@
 package com.beluga.execution.service.job;
 
 import com.beluga.execution.event.job.JobFinishedEvent;
+import com.beluga.execution.event.job.JobInterruptedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.execution.event.task.TaskCompletedEvent;
 import com.beluga.execution.model.job.ExecutionConfiguration;
@@ -58,6 +59,8 @@ class JobExecutorServiceTest {
 	private ArgumentCaptor<RateLimiter> rateLimiterArgumentCaptor;
 	@Captor
 	private ArgumentCaptor<JobStartedEvent> jobStartedEventArgumentCaptor;
+	@Captor
+	private ArgumentCaptor<JobInterruptedEvent> jobInterruptedEventArgumentCaptor;
 	
 	@Test
 	void shouldEnqueueJob() {
@@ -116,7 +119,23 @@ class JobExecutorServiceTest {
 
 		executeWithTimeout(job);
 
-		verifyNoInteractions(applicationEventPublisher, worker);
+		verify(applicationEventPublisher, never()).publishEvent(any(JobStartedEvent.class));
+		verifyNoInteractions(worker);
+	}
+
+	@Test
+	void shouldPublishJobInterruptedEventForJobThatWasPausedBeforeItStarted() {
+		final Job job = createJob();
+		jobExecutorService.enqueue(job);
+		jobExecutorService.pause(job.getId());
+
+		executeWithTimeout(job);
+
+		verify(applicationEventPublisher).publishEvent(jobInterruptedEventArgumentCaptor.capture());
+		final JobInterruptedEvent jobInterruptedEvent = jobInterruptedEventArgumentCaptor.getValue();
+
+		assertEquals(job.getJobDefinitionId(), jobInterruptedEvent.getJobDefinitionId());
+		assertEquals(job.getId(), jobInterruptedEvent.getJobExecutionId());
 	}
 
 	@Test
@@ -127,7 +146,8 @@ class JobExecutorServiceTest {
 
 		executeWithTimeout(job);
 
-		verifyNoInteractions(applicationEventPublisher, worker);
+		verify(applicationEventPublisher, never()).publishEvent(any(JobStartedEvent.class));
+		verifyNoInteractions(worker);
 	}
 
 	@Test
@@ -297,41 +317,25 @@ class JobExecutorServiceTest {
 	}
 
 	@Test
-	void shouldRunResumedJobWhilePausedRunIsStillFinishingInFlightTasks() {
+	void shouldPublishJobInterruptedEventOnlyAfterRunningTasksOfPausedJobHaveFinished() {
 		final Job job = createJob();
-		final Job resumedJob = Instancio.of(Job.class)
-				.set(field(Job::getId), job.getId())
-				.set(
-						field(Job::getExecutionConfiguration),
-						Instancio.of(ExecutionConfiguration.class)
-								.set(field(ExecutionConfiguration::getTasksPerSecond), 100)
-								.create()
-				).create();
-		final Task inFlightTask = mock();
-		final Task resumedTask = mock();
+		final Task runningTask = mock();
+		final TaskCompletedEvent taskCompletedEvent = mock();
+		when(taskCompletedEvent.getJobId()).thenReturn(job.getId());
 
-		// The first run dispatches inFlightTask, which never completes, the resumed run dispatches resumedTask.
-		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(
-				false,
-				true,
-				false,
-				true
-		);
-		when(jobTaskQueue.pollTask(job.getId())).thenReturn(
-				Optional.of(inFlightTask),
-				Optional.of(resumedTask)
-		);
+		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(false, true);
+		when(jobTaskQueue.pollTask(job.getId())).thenReturn(Optional.of(runningTask));
 
 		jobExecutorService.enqueue(job);
 		new Thread(() -> jobExecutorService.execute(job)).start();
-		// The first run has dispatched its task and is now waiting for it to finish.
+		// The run has dispatched runningTask and is now waiting for it to finish.
 		verify(jobTaskQueue, timeout(5_000).times(2)).isQueueEmpty(job.getId());
 
 		jobExecutorService.pause(job.getId());
-		jobExecutorService.enqueue(resumedJob);
-		new Thread(() -> jobExecutorService.execute(resumedJob)).start();
+		verify(applicationEventPublisher, after(500).never()).publishEvent(any(JobInterruptedEvent.class));
 
-		verify(worker, timeout(5_000)).execute(resumedTask);
+		jobExecutorService.onTaskCompletedEvent(taskCompletedEvent);
+		verify(applicationEventPublisher, timeout(5_000)).publishEvent(any(JobInterruptedEvent.class));
 	}
 
 	private Job createJob() {

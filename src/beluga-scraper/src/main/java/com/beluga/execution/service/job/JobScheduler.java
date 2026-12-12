@@ -1,6 +1,7 @@
 package com.beluga.execution.service.job;
 
 import com.beluga.execution.model.job.Job;
+import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.job.JobService;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -12,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 import static com.beluga.model.job_definition.JobStatus.ACTIVE;
+import static com.beluga.model.job_definition.JobStatus.PAUSED;
+import static com.beluga.model.job_definition.JobStatus.PAUSING;
 import static com.beluga.model.job_definition.JobStatus.PLANNED;
 
 /**
@@ -39,6 +42,8 @@ public class JobScheduler {
     @EventListener(ApplicationReadyEvent.class)
     @Transactional
     public void startOutstandingJobs() {
+        finishPausingJobs();
+
         jobExecutionService.findAllByStatus(List.of(
                         PLANNED,
                         ACTIVE
@@ -47,6 +52,19 @@ public class JobScheduler {
                 .forEach(job -> {
                     jobExecutorService.enqueue(job);
                     jobExecutorService.execute(job);
+                });
+    }
+
+    /**
+     * A PAUSING execution was waiting for its running tasks to finish when the application stopped. Those tasks were cut
+     * off, so they are paused again, to run when the execution is resumed, and the execution becomes PAUSED.
+     */
+    private void finishPausingJobs() {
+        jobExecutionService.findAllByStatus(List.of(PAUSING))
+                .forEach(jobExecution -> {
+                    jobExecution.getTasksByStatus(TaskStatus.ACTIVE)
+                            .forEach(taskExecution -> taskExecution.setStatus(TaskStatus.PAUSED));
+                    jobExecution.transitionTo(PAUSED);
                 });
     }
 }

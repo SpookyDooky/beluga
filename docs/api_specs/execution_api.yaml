@@ -38,7 +38,7 @@ paths:
     post:
       description: >-
         Starts a new execution of the job. A job can only have one running execution at a time, so this fails while
-        another execution is PLANNED, ACTIVE or PAUSED.
+        another execution is PLANNED, ACTIVE, PAUSING or PAUSED.
       tags:
         - Execution
       responses:
@@ -125,12 +125,14 @@ paths:
         description: Id of the job execution
     post:
       description: >-
-        Pauses the execution. Allowed when it is PLANNED or ACTIVE. Tasks that are running finish, queued tasks are paused.
+        Pauses the execution. Allowed when it is PLANNED or ACTIVE. Queued tasks are paused right away and the
+        execution becomes PAUSING; tasks that are already running finish first, after which the execution becomes
+        PAUSED. This can take up to the HTTP timeout, or longer for jobs with a low rate.
       tags:
         - Execution
       responses:
         204:
-          description: The execution was paused
+          description: The execution is pausing
         404:
           description: Job or execution was not found, or the execution belongs to another job
         409:
@@ -157,7 +159,8 @@ paths:
         description: Id of the job execution
     post:
       description: >-
-        Resumes the execution and its paused tasks. Allowed only when it is PAUSED.
+        Resumes the execution and its paused tasks. Allowed only when it is PAUSED, so it fails while the execution is
+        still PAUSING.
       tags:
         - Execution
       responses:
@@ -189,7 +192,7 @@ paths:
         description: Id of the job execution
     post:
       description: >-
-        Stops the execution. Allowed when it is PLANNED, ACTIVE or PAUSED. Tasks that are running finish, queued and paused tasks are stopped.
+        Stops the execution. Allowed when it is PLANNED, ACTIVE, PAUSING or PAUSED. Tasks that are running finish, queued and paused tasks are stopped.
       tags:
         - Execution
       responses:
@@ -220,6 +223,7 @@ components:
           type: string
           enum:
             - PLANNED
+            - PAUSING
             - PAUSED
             - STOPPED
             - ACTIVE

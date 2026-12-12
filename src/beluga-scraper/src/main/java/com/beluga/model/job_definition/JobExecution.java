@@ -14,6 +14,7 @@ import java.util.Set;
 import static com.beluga.model.job_definition.JobStatus.ACTIVE;
 import static com.beluga.model.job_definition.JobStatus.COMPLETED;
 import static com.beluga.model.job_definition.JobStatus.PAUSED;
+import static com.beluga.model.job_definition.JobStatus.PAUSING;
 import static com.beluga.model.job_definition.JobStatus.PLANNED;
 import static com.beluga.model.job_definition.JobStatus.STOPPED;
 import static jakarta.persistence.CascadeType.ALL;
@@ -27,15 +28,16 @@ public class JobExecution {
 	 * The statuses an execution may move to from each status. A status that isn't listed allows no transitions.
 	 */
 	private static final Map<JobStatus, Set<JobStatus>> ALLOWED_TRANSITIONS = Map.of(
-			PLANNED, Set.of(ACTIVE, PAUSED, STOPPED),
-			ACTIVE, Set.of(PAUSED, STOPPED, COMPLETED),
+			PLANNED, Set.of(ACTIVE, PAUSING, STOPPED),
+			ACTIVE, Set.of(PAUSING, STOPPED, COMPLETED),
+			PAUSING, Set.of(PAUSED, STOPPED, COMPLETED),
 			PAUSED, Set.of(ACTIVE, STOPPED)
 	);
-	
+
 	/**
 	 * The statuses in which an execution still counts as running, so no other execution of the job may start.
 	 */
-	private static final Set<JobStatus> RUNNING_STATUSES = Set.of(PLANNED, ACTIVE, PAUSED);
+	private static final Set<JobStatus> RUNNING_STATUSES = Set.of(PLANNED, ACTIVE, PAUSING, PAUSED);
 	
 	@Id
 	@GeneratedValue(strategy = IDENTITY)
@@ -96,6 +98,10 @@ public class JobExecution {
 
 	public boolean isRunning() {
 		return RUNNING_STATUSES.contains(status);
+	}
+
+	public boolean isPausing() {
+		return PAUSING == status;
 	}
 
 	public boolean isPaused() {

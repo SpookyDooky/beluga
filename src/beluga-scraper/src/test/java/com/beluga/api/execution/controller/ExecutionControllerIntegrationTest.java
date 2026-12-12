@@ -7,6 +7,7 @@ import com.beluga.api.job.dto.write.WriteJobDefinitionDto;
 import com.beluga.api.task.dto.UpdateTaskDto;
 import com.beluga.integration_test.BaseIntegrationTest;
 import com.beluga.result_storage.file_system.FileSystemResultDataStoreProvider;
+import org.awaitility.Awaitility;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.TestTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -169,8 +171,31 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
 				.andExpect(status().isNoContent());
 
-		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
-				.andExpect(jsonPath("$.status").value("PAUSED"));
+		// PAUSING until the executor has no tasks of the run left, then PAUSED
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("PAUSED")));
+	}
+
+	@TestTemplate
+	void shouldGet409ForResumeWhilePausing() throws Exception {
+		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		// Once ACTIVE, the run waits several seconds for the rate limiter before it polls the queue again, so it stays
+		// PAUSING for that long after the pause
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("ACTIVE")));
+
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
+				.andExpect(status().isNoContent());
+
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/resume"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.errors[0]").value(containsString("PAUSING")));
 	}
 
 	@TestTemplate
@@ -218,6 +243,11 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
 				.andExpect(status().isNoContent());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("PAUSED")));
 
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/resume"))
 				.andExpect(status().isNoContent());

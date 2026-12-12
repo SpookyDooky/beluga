@@ -102,15 +102,16 @@ public class ExecutionApiService {
         final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
         final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
 
-        jobExecution.transitionTo(PAUSED);
+        // PAUSING until the tasks that are already running have finished, then the executor reports it as PAUSED.
+        jobExecution.transitionTo(PAUSING);
         jobDefinitionService.save(jobDefinition);
 
         jobExecutorService.pause(jobExecutionId);
     }
 
     /**
-     * Stops a {@link JobExecution}. The tasks of a paused {@link JobExecution} are stopped as well, as they are no longer
-     * queued.
+     * Stops a {@link JobExecution}. The tasks of a pausing or paused {@link JobExecution} are stopped as well, as they are
+     * no longer queued.
      *
      * @param jobDefinitionId id of the {@link JobDefinition} the {@link JobExecution} belongs to.
      * @param jobExecutionId  id of the {@link JobExecution} to stop.
@@ -122,7 +123,7 @@ public class ExecutionApiService {
                      final Long jobExecutionId) {
         final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
         final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
-        final boolean wasPaused = jobExecution.isPaused();
+        final boolean wasPaused = jobExecution.isPausing() || jobExecution.isPaused();
 
         jobExecution.transitionTo(STOPPED);
         if (wasPaused) {

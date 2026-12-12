@@ -202,25 +202,28 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 
 **Statuses**
 
-- `JobStatus`: `PLANNED, PAUSED, STOPPED, ACTIVE, COMPLETED`.
+- `JobStatus`: `PLANNED, PAUSING, PAUSED, STOPPED, ACTIVE, COMPLETED`. PAUSING means paused, but tasks that were
+  already running are still finishing.
 - `TaskStatus`: `PLANNED, ACTIVE, COMPLETED, FAILED, STOPPED, PAUSED`.
-- **Job status changes go through `JobExecution.transitionTo`,** which allows only PLANNED → ACTIVE / PAUSED / STOPPED,
-  ACTIVE → PAUSED / STOPPED / COMPLETED and PAUSED → ACTIVE / STOPPED. Anything else throws
+- **Job status changes go through `JobExecution.transitionTo`,** which allows only PLANNED → ACTIVE / PAUSING / STOPPED,
+  ACTIVE → PAUSING / STOPPED / COMPLETED, PAUSING → PAUSED / STOPPED / COMPLETED and PAUSED → ACTIVE / STOPPED. Anything else throws
   `InvalidJobStatusTransitionException` (409 in the API). STOPPED and COMPLETED are final. Task statuses have no
   guards.
-- **PLANNED, ACTIVE and PAUSED count as running** (`JobExecution.isRunning`). A job can have at most one running
+- **PLANNED, ACTIVE, PAUSING and PAUSED count as running** (`JobExecution.isRunning`). A job can have at most one running
   execution, and only its latest execution can be running.
 
 | Transition | Where |
 | --- | --- |
 | Job → PLANNED (created) | `JobService.createJobByJobDefinitionId` |
 | Job PLANNED → ACTIVE | `JobEventHandler#onJobStartedEvent` → `JobDefinitionService.activateJobExecution`. Skipped unless the execution is PLANNED (it is already ACTIVE after a resume or recovery, or was paused or stopped before the run). |
-| Job ACTIVE → COMPLETED | `JobEventHandler#onJobFinishedEvent` → `JobDefinitionService.completeJobExecution`. Skipped and logged unless the execution is ACTIVE. This happens **even if every task failed**. |
-| Job → PAUSED / STOPPED | `ExecutionApiService.pause/stop` |
+| Job ACTIVE → COMPLETED | `JobEventHandler#onJobFinishedEvent` → `JobDefinitionService.completeJobExecution`. A PAUSING execution (paused just as its last tasks finished) is completed too, because all its tasks are done; any other status is skipped and logged. This happens **even if every task failed**. |
+| Job → PAUSING / STOPPED | `ExecutionApiService.pause/stop` |
+| Job PAUSING → PAUSED | `JobEventHandler#onJobInterruptedEvent` → `JobDefinitionService.finishPausingJobExecution`, once the paused run has no tasks running. Skipped and logged unless the execution is PAUSING (it may have been stopped meanwhile). At startup, `JobScheduler` moves PAUSING executions to PAUSED. |
 | Job PAUSED → ACTIVE | `ExecutionApiService.resume` (only from PAUSED, even though PLANNED → ACTIVE is a valid transition) |
 | Task → ACTIVE (+ `executedAt`) / COMPLETED / FAILED | `TaskExecutionEventHandler` |
 | Task → STOPPED / PAUSED (queued tasks) | `JobExecutorService.stop/pause` → `TaskExecutionService.setStatusById` |
-| Task PAUSED → STOPPED (stopping a PAUSED execution) | `ExecutionApiService.stop` |
+| Task PAUSED → STOPPED (stopping a PAUSING or PAUSED execution) | `ExecutionApiService.stop` |
+| Task ACTIVE → PAUSED (tasks cut off by a restart while their execution was PAUSING) | `JobScheduler.startOutstandingJobs` |
 
 **Transactions**
 
@@ -503,8 +506,8 @@ time.
 
 **Start.**
 
-1. If the job has a running execution (`JobDefinition.findRunningExecution`: the latest one is PLANNED, ACTIVE or
-   PAUSED), it throws `JobAlreadyRunningException` (409).
+1. If the job has a running execution (`JobDefinition.findRunningExecution`: the latest one is PLANNED, ACTIVE,
+   PAUSING or PAUSED), it throws `JobAlreadyRunningException` (409).
 2. Otherwise `JobService.createJobByJobDefinitionId`:
    - creates `JobExecution(PLANNED)` and saves it to get its id;
    - creates one `TaskExecution` per **active** `TaskDefinition`;
@@ -516,14 +519,18 @@ time.
 4. Returns the new execution, which the controller returns as 201 with a `Location` header.
 
 **Pause / stop** look up the execution in the path (`JobDefinition.getExecutionById`, `JobExecutionNotFoundException` →
-404), call `transitionTo(PAUSED/STOPPED)`, save, and call `JobExecutorService.pause/stop`. Stopping a PAUSED execution
-also sets its PAUSED tasks to STOPPED, because they are no longer queued.
+404), call `transitionTo(PAUSING/STOPPED)`, save, and call `JobExecutorService.pause/stop`. Stopping a PAUSING or PAUSED
+execution also sets its PAUSED tasks to STOPPED, because they are no longer queued.
 
-**Resume** only accepts a PAUSED execution. It sets ACTIVE, builds a job from the execution's PAUSED tasks with
+**Resume** only accepts a PAUSED execution, so it returns 409 while the execution is still PAUSING. That is
+deliberate: until then the previous run is still registered in the executor, and a second run of the same execution
+would share its in-memory state. It sets ACTIVE, builds a job from the execution's PAUSED tasks with
 `JobService.createResumedJob` (an empty job when there are none, so the execution still reaches COMPLETED), and hands it
 off like start, with the **same** JobExecution id.
 
-**Startup recovery.** `JobScheduler.startOutstandingJobs` (`@Async`, on `ApplicationReadyEvent`) re-runs every execution
+**Startup recovery.** `JobScheduler.startOutstandingJobs` (`@Async`, on `ApplicationReadyEvent`) first moves every
+PAUSING execution to PAUSED and sets its ACTIVE tasks (cut off by the restart) back to PAUSED, so a resume runs them
+again. It then re-runs every execution
 in PLANNED or ACTIVE, using `JobService.createActiveJob`, then `enqueue` and `execute`. That includes its PLANNED, PAUSED and ACTIVE tasks, so tasks
 that were in flight are scraped again. PAUSED executions are left alone. A job with no tasks still runs, so that it
 reaches COMPLETED.
@@ -545,7 +552,7 @@ save leaves the job deleted.
 | # | Step | Thread |
 | --- | --- | --- |
 | 0 | `JobExecutorService.enqueue(Job)` offers all tasks to `JobTaskQueue`, clears `job.tasks`, registers the job in `jobIdJobMap`, and sets `jobActiveTasks[id] = 0`. | caller, inside its transaction ([§4.2](#42-request-flows-before-the-executor)) |
-| 1 | `JobExecutorService.execute(Job)` (`@Async`) runs the enqueued job. If it was paused or stopped since `enqueue` (its id is in `interruptedJobs`), it removes the job and returns without publishing any event. | async (holds one pool thread for the whole job) |
+| 1 | `JobExecutorService.execute(Job)` (`@Async`) runs the enqueued job. If it was paused or stopped since `enqueue` (its id is in `interruptedJobs`), it publishes `JobInterruptedEvent`, removes the job and returns. | async (holds one pool thread for the whole job) |
 | 2 | Publishes `JobStartedEvent` → `JobEventHandler` sets the execution to ACTIVE if it is still PLANNED. | same, synchronous |
 | 3 | Creates a `JitterRateLimiter(tasksPerSecond)`. While the queue isn't empty: `acquire()`, `pollTask`, increment the counter, call `Worker.execute(task)`. | same |
 | 4 | `Worker.execute` (`@Async`) establishes the MDC, then publishes `TaskStartedEvent` → `TaskExecutionEventHandler#onTaskStarted` (ACTIVE plus `executedAt`), and an `ActivityEvent(TaskStartedActivity)`. | async worker; status update is synchronous and transactional |
@@ -554,7 +561,7 @@ save leaves the job deleted.
 | 7 | Publishes `ActivityEvent(TaskCompletedActivity)`, then `TaskCompletedEvent` → `TaskExecutionEventHandler#onTaskCompleted` (synchronous, COMPLETED) and `JobExecutorService#onTaskCompletedEvent` (`@Async`, decrements the counter). | worker + async |
 | 7' | **On any exception in 4–7:** the error is logged, then `TaskFailedEvent` → `onTaskFailed` (synchronous, FAILED) and `JobExecutorService#onTaskFailedEvent` (`@Async`, decrements the counter). No result events and no failure activity. | worker |
 | 8 | After the queue drains, `waitForAllTasksToFinish` polls the counter every **100 ms** until it reaches 0. | job thread |
-| 9 | Unless the job id is in `interruptedJobs`, publishes `JobFinishedEvent` → `JobEventHandler` sets COMPLETED if the execution is still ACTIVE. It then removes the job from `jobIdJobMap`, `jobActiveTasks` and `interruptedJobs`. | job thread, synchronous |
+| 9 | If the job id is in `interruptedJobs`, publishes `JobInterruptedEvent` → `JobEventHandler` sets PAUSED if the execution is PAUSING. Otherwise publishes `JobFinishedEvent` → `JobEventHandler` sets COMPLETED if the execution is still ACTIVE or PAUSING. It then removes the job from `jobIdJobMap`, `jobActiveTasks` and `interruptedJobs`. | job thread, synchronous |
 
 **Consequences of the async storage step**
 
@@ -565,16 +572,19 @@ save leaves the job deleted.
 
 **Pause / stop / resume**
 
-- **Pause:** `ExecutionApiService.pause` sets the execution to PAUSED, then `JobExecutorService.pause` does three things:
+- **Pause:** `ExecutionApiService.pause` sets the execution to PAUSING, then `JobExecutorService.pause` does three things:
   - marks the job as interrupted, only if it is registered (enqueued and not finished);
   - removes its queue;
   - sets the queued tasks to PAUSED.
 
   In-flight tasks finish normally. The dispatch loop exits because a missing queue counts as empty, and the waiter
-  suppresses `JobFinishedEvent`. Because the job is enqueued inside the start or resume transaction, a pause always
+  publishes `JobInterruptedEvent` instead of `JobFinishedEvent`, which moves the execution from PAUSING to PAUSED. The
+  dispatch loop only notices the missing queue after its current rate-limiter wait, so for a job with a low rate an
+  execution can stay PAUSING for up to one task interval even with nothing in flight. Because the job is enqueued inside the start or resume transaction, a pause always
   finds its queue, even before `execute` runs; `execute` then skips the run.
-- **Stop:** the same as pause, with STOPPED instead. When the execution was already PAUSED there is no queue left, so
-  `ExecutionApiService.stop` sets its PAUSED tasks to STOPPED itself.
+- **Stop:** the same as pause, with STOPPED instead; the `JobInterruptedEvent` of a stopped run changes nothing. When
+  the execution was already PAUSING or PAUSED there is no queue left, so `ExecutionApiService.stop` sets its PAUSED
+  tasks to STOPPED itself.
 - **Resume:** only acts on a PAUSED execution. It sets ACTIVE, builds a job from the PAUSED tasks, and hands it off
   (`enqueue`, then `execute` after commit) with the **same** JobExecution id.
 
@@ -584,6 +594,7 @@ save leaves the job deleted.
 | --- | --- | --- | --- | --- |
 | `JobStartedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute` | `JobEventHandler#onJobStartedEvent` | sync |
 | `JobFinishedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#waitForAllTasksToFinish` | `JobEventHandler#onJobFinishedEvent` | sync |
+| `JobInterruptedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute` (interrupted before it ran), `#waitForAllTasksToFinish` (interrupted run has no tasks running) | `JobEventHandler#onJobInterruptedEvent` | sync |
 | `TaskStartedEvent` | jobDefinitionId, jobId (= JobExecution id), taskId (= TaskExecution id) | `Worker` | `TaskExecutionEventHandler#onTaskStarted` | sync, tx |
 | `TaskCompletedEvent` | same as above | `Worker` | `TaskExecutionEventHandler#onTaskCompleted` (sync, tx); `JobExecutorService#onTaskCompletedEvent` (async) | mixed |
 | `TaskFailedEvent` | same as above | `Worker` | `TaskExecutionEventHandler#onTaskFailed` (sync, tx); `JobExecutorService#onTaskFailedEvent` (async) | mixed |
