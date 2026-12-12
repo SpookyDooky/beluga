@@ -1,5 +1,7 @@
 package com.beluga.api.execution.controller;
 
+import com.beluga.api.exception.dto.ErrorResponseDto;
+import com.beluga.api.exception.factory.ErrorResponseDtoFactory;
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
 import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
 import com.beluga.api.execution.service.ExecutionApiService;
@@ -7,15 +9,21 @@ import com.beluga.logging.CloseableContext;
 import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
+import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionException;
+import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
+import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
 import static com.beluga.logging.ContextKeys.JOB_EXECUTION_ID;
 import static com.beluga.logging.ContextKeys.JOB_ID;
+import static org.springframework.http.HttpStatus.CONFLICT;
 
 @RestController
 @RequestMapping("/jobs/{jobDefinitionId}")
@@ -23,28 +31,35 @@ public class ExecutionController {
 
     private final ContextLogger logger;
     private final ExecutionApiService executionApiService;
+    private final ErrorResponseDtoFactory errorResponseDtoFactory;
 
     public ExecutionController(final ContextLogger logger,
-                               final ExecutionApiService executionApiService) {
+                               final ExecutionApiService executionApiService,
+                               final ErrorResponseDtoFactory errorResponseDtoFactory) {
         this.logger = logger;
         this.executionApiService = executionApiService;
+        this.errorResponseDtoFactory = errorResponseDtoFactory;
     }
 
     /**
-     * Starts the execution of a {@link JobDefinition}
+     * Starts a new execution of a {@link JobDefinition}.
      *
      * @param jobDefinitionId the id of the {@link JobDefinition}
-     * @return {@link ResponseEntity#noContent()}
+     * @return the new execution, with its location.
      */
-    @PostMapping("/start")
-    public ResponseEntity<Void> start(@PathVariable("jobDefinitionId") final Long jobDefinitionId) {
+    @PostMapping("/executions")
+    public ResponseEntity<ReadJobExecutionDto> start(@PathVariable("jobDefinitionId") final Long jobDefinitionId) {
         try (final CloseableContext ignored = logger.withKey(JOB_ID, jobDefinitionId.toString())) {
             logger.info("Starting job execution.");
 
-            executionApiService.start(jobDefinitionId);
+            final ReadJobExecutionDto readJobExecutionDto = executionApiService.start(jobDefinitionId);
+            final URI location = ServletUriComponentsBuilder.fromCurrentRequest()
+                    .path("/{id}")
+                    .buildAndExpand(readJobExecutionDto.getId())
+                    .toUri();
 
-            return ResponseEntity.noContent()
-                    .build();
+            return ResponseEntity.created(location)
+                    .body(readJobExecutionDto);
         }
     }
 
@@ -54,17 +69,40 @@ public class ExecutionController {
                 .build();
     }
 
+    @ExceptionHandler(JobExecutionNotFoundException.class)
+    public ResponseEntity<Void> handleJobExecutionNotFound() {
+        return ResponseEntity.notFound()
+                .build();
+    }
+
+    @ExceptionHandler(InvalidJobStatusTransitionException.class)
+    public ResponseEntity<ErrorResponseDto> handle(final InvalidJobStatusTransitionException invalidJobStatusTransitionException) {
+        return ResponseEntity.status(CONFLICT)
+                .body(errorResponseDtoFactory.create(invalidJobStatusTransitionException, CONFLICT));
+    }
+
+    @ExceptionHandler(JobAlreadyRunningException.class)
+    public ResponseEntity<ErrorResponseDto> handle(final JobAlreadyRunningException jobAlreadyRunningException) {
+        return ResponseEntity.status(CONFLICT)
+                .body(errorResponseDtoFactory.create(jobAlreadyRunningException, CONFLICT));
+    }
+
     /**
-     * Stops the execution of a {@link JobDefinition}
+     * Stops an execution of a {@link JobDefinition}.
      *
      * @param jobDefinitionId the id of the {@link JobDefinition}
+     * @param executionId     the id of the {@link JobExecution}
      * @return {@link ResponseEntity#noContent()}
      */
-    @PostMapping("/stop")
-    public ResponseEntity<Void> stop(@PathVariable("jobDefinitionId") final Long jobDefinitionId) {
-        try (final CloseableContext ignored = logger.withKey(JOB_ID, jobDefinitionId.toString())) {
+    @PostMapping("/executions/{executionId}/stop")
+    public ResponseEntity<Void> stop(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                     @PathVariable("executionId") final Long executionId) {
+        try (final CloseableContext ignored = logger.withKeys(Map.of(
+                JOB_ID, jobDefinitionId.toString(),
+                JOB_EXECUTION_ID, executionId.toString()
+        ))) {
             logger.info("Stopping job execution.");
-            executionApiService.stop(jobDefinitionId);
+            executionApiService.stop(jobDefinitionId, executionId);
 
             return ResponseEntity.noContent()
                     .build();
@@ -72,16 +110,21 @@ public class ExecutionController {
     }
 
     /**
-     * Pauses the execution of a {@link JobDefinition}.
+     * Pauses an execution of a {@link JobDefinition}.
      *
      * @param jobDefinitionId the id of the {@link JobDefinition}
+     * @param executionId     the id of the {@link JobExecution}
      * @return {@link ResponseEntity#noContent()}
      */
-    @PostMapping("/pause")
-    public ResponseEntity<Void> pause(@PathVariable("jobDefinitionId") final Long jobDefinitionId) {
-        try (final CloseableContext ignored = logger.withKey(JOB_ID, jobDefinitionId.toString())) {
+    @PostMapping("/executions/{executionId}/pause")
+    public ResponseEntity<Void> pause(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                      @PathVariable("executionId") final Long executionId) {
+        try (final CloseableContext ignored = logger.withKeys(Map.of(
+                JOB_ID, jobDefinitionId.toString(),
+                JOB_EXECUTION_ID, executionId.toString()
+        ))) {
             logger.info("Pausing job execution.");
-            executionApiService.pause(jobDefinitionId);
+            executionApiService.pause(jobDefinitionId, executionId);
 
             return ResponseEntity.noContent()
                     .build();
@@ -89,16 +132,21 @@ public class ExecutionController {
     }
 
     /**
-     * Resumes the execution of a {@link JobDefinition}
+     * Resumes a paused execution of a {@link JobDefinition}.
      *
      * @param jobDefinitionId the id of the {@link JobDefinition}
+     * @param executionId     the id of the {@link JobExecution}
      * @return {@link ResponseEntity#noContent()}
      */
-    @PostMapping("/resume")
-    public ResponseEntity<Void> resume(@PathVariable("jobDefinitionId") final Long jobDefinitionId) {
-        try (final CloseableContext ignored = logger.withKey(JOB_ID, jobDefinitionId.toString())) {
+    @PostMapping("/executions/{executionId}/resume")
+    public ResponseEntity<Void> resume(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                       @PathVariable("executionId") final Long executionId) {
+        try (final CloseableContext ignored = logger.withKeys(Map.of(
+                JOB_ID, jobDefinitionId.toString(),
+                JOB_EXECUTION_ID, executionId.toString()
+        ))) {
             logger.info("Resuming job execution.");
-            executionApiService.resume(jobDefinitionId);
+            executionApiService.resume(jobDefinitionId, executionId);
 
             return ResponseEntity.noContent()
                     .build();
