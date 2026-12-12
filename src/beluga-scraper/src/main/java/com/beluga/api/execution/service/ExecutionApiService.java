@@ -4,9 +4,13 @@ import com.beluga.api.execution.dto.ReadJobExecutionDto;
 import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
 import com.beluga.api.execution.mapper.ReadJobExecutionMapper;
 import com.beluga.execution.model.job.Job;
+import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.execution.service.job.JobExecutorService;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
+import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionException;
+import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
+import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.job.JobDefinitionService;
 import com.beluga.service.job.JobService;
 import org.springframework.stereotype.Service;
@@ -38,94 +42,126 @@ public class ExecutionApiService {
     }
 
     /**
-     * Starts a job, after the method is finished it is guaranteed a job has started.
-     * Does nothing if the job is already running.
+     * Starts a new {@link JobExecution} of a {@link JobDefinition}.
      *
-     * @param jobDefinitionId id of the {@link Job}'s {@link JobDefinition} to start.
+     * @param jobDefinitionId id of the {@link JobDefinition} to start.
+     * @return the new {@link JobExecution}.
+     * @throws JobAlreadyRunningException in case the {@link JobDefinition} already has a running {@link JobExecution}.
      */
     @Transactional
-    public void start(final Long jobDefinitionId) {
-        if (!jobDefinitionService.hasRunningJob(jobDefinitionId)) {
-            final Job job = jobService.createJobByJobDefinitionId(jobDefinitionId);
-            start(job);
+    public ReadJobExecutionDto start(final Long jobDefinitionId) {
+        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+
+        final Optional<JobExecution> runningExecutionOptional = jobDefinition.findRunningExecution();
+        if (runningExecutionOptional.isPresent()) {
+            final JobExecution runningExecution = runningExecutionOptional.get();
+            throw new JobAlreadyRunningException(
+                    jobDefinitionId,
+                    runningExecution.getId(),
+                    runningExecution.getStatus()
+            );
         }
+
+        final Job job = jobService.createJobByJobDefinitionId(jobDefinitionId);
+        startExecution(job);
+
+        return readJobExecutionMapper.map(jobDefinition.getExecutionById(job.getId()));
     }
 
-    private void start(final Job job) {
+    /**
+     * Enqueues the {@link Job} right away, so a pause or stop in this or a later transaction always finds its tasks, and
+     * runs it once the transaction has committed, so the executor never reads uncommitted state. On a rollback the
+     * enqueued {@link Job} is discarded.
+     */
+    private void startExecution(final Job job) {
+        jobExecutorService.enqueue(job);
+
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
-            public void afterCommit() {
-                jobExecutorService.execute(job);
+            public void afterCompletion(final int status) {
+                if (status == STATUS_COMMITTED) {
+                    jobExecutorService.execute(job);
+                } else {
+                    jobExecutorService.discard(job.getId());
+                }
             }
         });
     }
 
     /**
-     * Stops a job, after the method is finished it is guaranteed a job is stopped.
+     * Pauses a {@link JobExecution}.
      *
-     * @param jobDefinitionId id of the {@link Job}'s {@link JobDefinition} to stop.
+     * @param jobDefinitionId id of the {@link JobDefinition} the {@link JobExecution} belongs to.
+     * @param jobExecutionId  id of the {@link JobExecution} to pause.
+     * @throws JobExecutionNotFoundException       in case the {@link JobDefinition} has no {@link JobExecution} with the id.
+     * @throws InvalidJobStatusTransitionException in case the {@link JobExecution} can't be paused in its current status.
      */
     @Transactional
-    public void stop(final Long jobDefinitionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getById(jobDefinitionId);
-        final Optional<JobExecution> latestExecutionOptional = jobDefinition.getMostRecentExecution();
+    public void pause(final Long jobDefinitionId,
+                      final Long jobExecutionId) {
+        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
 
-        if (latestExecutionOptional.isPresent()) {
-            final JobExecution latestExecution = latestExecutionOptional.get();
+        // PAUSING until the tasks that are already running have finished, then the executor reports it as PAUSED.
+        jobExecution.transitionTo(PAUSING);
+        jobDefinitionService.save(jobDefinition);
 
-            if (latestExecution.getStatus() == COMPLETED) {
-                return;
-            }
-
-            jobDefinitionService.setJobExecutionStatusById(STOPPED, jobDefinitionId, latestExecution.getId());
-            jobExecutorService.stop(latestExecution.getId());
-        }
+        jobExecutorService.pause(jobExecutionId);
     }
 
     /**
-     * Pauses a job, after the method is finished it is guaranteed a job is paused.
+     * Stops a {@link JobExecution}. The tasks of a pausing or paused {@link JobExecution} are stopped as well, as they are
+     * no longer queued.
      *
-     * @param jobDefinitionId id of the {@link Job}'s {@link JobDefinition} to pause.
+     * @param jobDefinitionId id of the {@link JobDefinition} the {@link JobExecution} belongs to.
+     * @param jobExecutionId  id of the {@link JobExecution} to stop.
+     * @throws JobExecutionNotFoundException       in case the {@link JobDefinition} has no {@link JobExecution} with the id.
+     * @throws InvalidJobStatusTransitionException in case the {@link JobExecution} can't be stopped in its current status.
      */
     @Transactional
-    public void pause(final Long jobDefinitionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getById(jobDefinitionId);
-        final Optional<JobExecution> latestExecutionOptional = jobDefinition.getMostRecentExecution();
+    public void stop(final Long jobDefinitionId,
+                     final Long jobExecutionId) {
+        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
+        final boolean wasPaused = jobExecution.isPausing() || jobExecution.isPaused();
 
-        if (latestExecutionOptional.isPresent()) {
-            final JobExecution latestExecution = latestExecutionOptional.get();
-
-            if (latestExecution.getStatus() == COMPLETED) {
-                return;
-            }
-
-            jobDefinitionService.setJobExecutionStatusById(PAUSED, jobDefinitionId, latestExecution.getId());
-            jobExecutorService.pause(latestExecution.getId());
+        jobExecution.transitionTo(STOPPED);
+        if (wasPaused) {
+            jobExecution.getTasksByStatus(TaskStatus.PAUSED)
+                    .forEach(taskExecution -> taskExecution.setStatus(TaskStatus.STOPPED));
         }
+
+        jobDefinitionService.save(jobDefinition);
+        jobExecutorService.stop(jobExecutionId);
     }
 
     /**
-     * Resumes a job, after the method is finished it is guaranteed a job is no longer paused.
+     * Resumes a paused {@link JobExecution}.
      *
-     * @param jobDefinitionId id of the {@link Job}'s {@link JobDefinition} to resume.
+     * @param jobDefinitionId id of the {@link JobDefinition} the {@link JobExecution} belongs to.
+     * @param jobExecutionId  id of the {@link JobExecution} to resume.
+     * @throws JobExecutionNotFoundException       in case the {@link JobDefinition} has no {@link JobExecution} with the id.
+     * @throws InvalidJobStatusTransitionException in case the {@link JobExecution} is not paused.
      */
     @Transactional
-    public void resume(final Long jobDefinitionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getById(jobDefinitionId);
-        final Optional<JobExecution> latestExecutionOptional = jobDefinition.getMostRecentExecution();
+    public void resume(final Long jobDefinitionId,
+                       final Long jobExecutionId) {
+        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
 
-        if (latestExecutionOptional.isPresent()) {
-            final JobExecution latestExecution = latestExecutionOptional.get();
-
-            if (latestExecution.getStatus() != PAUSED) {
-                return;
-            }
-
-            jobDefinitionService.setJobExecutionStatusById(ACTIVE, jobDefinitionId, latestExecution.getId());
-            final Optional<Job> jobOptional = jobService.createResumedJob(jobDefinitionId);
-
-            jobOptional.ifPresent(jobExecutorService::execute);
+        if (!jobExecution.isPaused()) {
+            throw new InvalidJobStatusTransitionException(
+                    jobExecutionId,
+                    jobExecution.getStatus(),
+                    ACTIVE
+            );
         }
+
+        jobExecution.transitionTo(ACTIVE);
+        jobDefinitionService.save(jobDefinition);
+
+        final Job job = jobService.createResumedJob(jobExecution);
+        startExecution(job);
     }
 
     /**

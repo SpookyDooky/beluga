@@ -69,8 +69,8 @@ class ResultsControllerIntegrationTest extends BaseIntegrationTest {
 		).andExpect(status().isOk());
 		
 		// Start job
-		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/start"))
-				.andExpect(status().isNoContent());
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions"))
+				.andExpect(status().isCreated());
 		
 		Thread.sleep(1000);
 		// Retrieve latest execution

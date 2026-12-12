@@ -4,10 +4,15 @@ import com.beluga.api.execution.dto.ReadJobExecutionDto;
 import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
 import com.beluga.api.execution.mapper.ReadJobExecutionMapper;
 import com.beluga.execution.model.job.Job;
+import com.beluga.execution.model.task.TaskExecution;
+import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.execution.service.job.JobExecutorService;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.job_definition.JobStatus;
+import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionException;
+import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
+import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.job.JobDefinitionService;
 import com.beluga.service.job.JobService;
 import org.instancio.Instancio;
@@ -50,7 +55,41 @@ class ExecutionApiServiceTest {
 	@Test
 	void shouldStart() {
 		final Long jobDefinitionId = 123L;
-		final Job job = mock();
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinition.findRunningExecution()).thenReturn(Optional.empty());
+		
+		final Job job = Instancio.create(Job.class);
+		when(jobService.createJobByJobDefinitionId(jobDefinitionId)).thenReturn(job);
+		
+		final JobExecution jobExecution = mock();
+		when(jobDefinition.getExecutionById(job.getId())).thenReturn(jobExecution);
+		final ReadJobExecutionDto expected = mock();
+		when(readJobExecutionMapper.map(jobExecution)).thenReturn(expected);
+		
+		try (final MockedStatic<TransactionSynchronizationManager> transactionSynchronizationManagerMockedStatic = mockStatic(TransactionSynchronizationManager.class)) {
+			final ReadJobExecutionDto result = executionApiService.start(jobDefinitionId);
+			
+			assertSame(expected, result);
+			verify(jobExecutorService).enqueue(job);
+			verify(jobExecutorService, never()).execute(job);
+			
+			transactionSynchronizationManagerMockedStatic.verify(() -> TransactionSynchronizationManager.registerSynchronization(transactionSynchronizationArgumentCaptor.capture()));
+			final TransactionSynchronization transactionSynchronization = transactionSynchronizationArgumentCaptor.getValue();
+			
+			transactionSynchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+			verify(jobExecutorService).execute(job);
+		}
+	}
+	
+	@Test
+	void shouldDiscardStartedJobWhenTransactionRollsBack() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinition.findRunningExecution()).thenReturn(Optional.empty());
+		
+		final Job job = Instancio.create(Job.class);
 		when(jobService.createJobByJobDefinitionId(jobDefinitionId)).thenReturn(job);
 		
 		try (final MockedStatic<TransactionSynchronizationManager> transactionSynchronizationManagerMockedStatic = mockStatic(TransactionSynchronizationManager.class)) {
@@ -59,112 +98,181 @@ class ExecutionApiServiceTest {
 			transactionSynchronizationManagerMockedStatic.verify(() -> TransactionSynchronizationManager.registerSynchronization(transactionSynchronizationArgumentCaptor.capture()));
 			final TransactionSynchronization transactionSynchronization = transactionSynchronizationArgumentCaptor.getValue();
 			
-			transactionSynchronization.afterCommit();
-			verify(jobExecutorService).execute(job);
+			transactionSynchronization.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+			verify(jobExecutorService).discard(job.getId());
+			verify(jobExecutorService, never()).execute(job);
 		}
 	}
-
+	
 	@Test
 	void shouldNotStartJobThatIsAlreadyRunning() {
 		final Long jobDefinitionId = 123L;
-		when(jobDefinitionService.hasRunningJob(jobDefinitionId)).thenReturn(true);
-
-		executionApiService.start(jobDefinitionId);
-
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		
+		final JobExecution runningExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), ACTIVE)
+				.create();
+		when(jobDefinition.findRunningExecution()).thenReturn(Optional.of(runningExecution));
+		
+		assertThrows(JobAlreadyRunningException.class, () -> executionApiService.start(jobDefinitionId));
+		
 		verifyNoInteractions(jobService, jobExecutorService);
 	}
-
+	
 	@Test
-	void shouldStop() {
+	void shouldPause() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), ACTIVE)
 				.create();
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
-		executionApiService.stop(jobDefinitionId);
+		executionApiService.pause(jobDefinitionId, jobExecution.getId());
 		
-		verify(jobDefinitionService).setJobExecutionStatusById(STOPPED, jobDefinitionId, jobExecution.getId());
-		verify(jobExecutorService).stop(jobExecution.getId());
-	}
-	
-	@Test
-	void shouldNotStopIfExecutionIsAlreadyCompleted() {
-		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		
-		final JobExecution jobExecution = Instancio.of(JobExecution.class)
-				.set(field(JobExecution::getStatus), COMPLETED)
-				.create();
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
-		
-		executionApiService.stop(jobDefinitionId);
-		
-		verify(jobDefinitionService, never()).setJobExecutionStatusById(STOPPED, jobDefinitionId, jobExecution.getId());
-		verifyNoInteractions(jobExecutorService);
-	}
-	
-	@Test
-	void shouldNotStopIfNoExecutionPresent() {
-		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.empty());
-		
-		executionApiService.stop(jobDefinitionId);
-		
-		verify(jobDefinitionService, never()).setJobExecutionStatusById(any(), any(), any());
-		verifyNoInteractions(jobExecutorService);
-	}
-	
-	@Test
-	void shouldPauseJob() {
-		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		
-		final JobExecution jobExecution = Instancio.of(JobExecution.class)
-				.set(field(JobExecution::getStatus), ACTIVE)
-				.create();
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
-		
-		executionApiService.pause(jobDefinitionId);
-		
-		verify(jobDefinitionService).setJobExecutionStatusById(PAUSED, jobDefinitionId, jobExecution.getId());
+		assertEquals(PAUSING, jobExecution.getStatus());
+		verify(jobDefinitionService).save(jobDefinition);
 		verify(jobExecutorService).pause(jobExecution.getId());
 	}
 	
 	@Test
-	void shouldNotPauseJobIfExecutionAlreadyCompleted() {
+	void shouldNotPauseStoppedExecution() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
-				.set(field(JobExecution::getStatus), COMPLETED)
+				.set(field(JobExecution::getStatus), STOPPED)
 				.create();
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
-		executionApiService.stop(jobDefinitionId);
+		assertThrows(InvalidJobStatusTransitionException.class, () -> executionApiService.pause(jobDefinitionId, jobExecution.getId()));
 		
-		verify(jobDefinitionService, never()).setJobExecutionStatusById(PAUSED, jobDefinitionId, jobExecution.getId());
+		assertEquals(STOPPED, jobExecution.getStatus());
+		verify(jobDefinitionService, never()).save(any());
 		verifyNoInteractions(jobExecutorService);
 	}
 	
 	@Test
-	void shouldNotPauseJobIfNoExecutionPresent() {
+	void shouldNotPauseExecutionThatDoesNotBelongToJob() {
+		final Long jobDefinitionId = 123L;
+		final Long jobExecutionId = 321L;
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinition.getExecutionById(jobExecutionId)).thenThrow(JobExecutionNotFoundException.class);
+		
+		assertThrows(JobExecutionNotFoundException.class, () -> executionApiService.pause(jobDefinitionId, jobExecutionId));
+		
+		verifyNoInteractions(jobExecutorService);
+	}
+	
+	@Test
+	void shouldStop() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.empty());
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
-		executionApiService.pause(jobDefinitionId);
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), ACTIVE)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
-		verify(jobDefinitionService, never()).setJobExecutionStatusById(any(), any(), any());
+		executionApiService.stop(jobDefinitionId, jobExecution.getId());
+		
+		assertEquals(STOPPED, jobExecution.getStatus());
+		verify(jobDefinitionService).save(jobDefinition);
+		verify(jobExecutorService).stop(jobExecution.getId());
+	}
+	
+	@Test
+	void shouldStopPausedTasksWhenStoppingPausedExecution() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		
+		final TaskExecution pausedTask = Instancio.of(TaskExecution.class)
+				.set(field(TaskExecution::getStatus), TaskStatus.PAUSED)
+				.create();
+		final TaskExecution completedTask = Instancio.of(TaskExecution.class)
+				.set(field(TaskExecution::getStatus), TaskStatus.COMPLETED)
+				.create();
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), PAUSED)
+				.set(field(JobExecution::getTasks), List.of(
+						pausedTask,
+						completedTask
+				))
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		
+		executionApiService.stop(jobDefinitionId, jobExecution.getId());
+		
+		assertEquals(STOPPED, jobExecution.getStatus());
+		assertEquals(TaskStatus.STOPPED, pausedTask.getStatus());
+		assertEquals(TaskStatus.COMPLETED, completedTask.getStatus());
+		verify(jobDefinitionService).save(jobDefinition);
+	}
+	
+	@Test
+	void shouldStopPausedTasksWhenStoppingPausingExecution() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		
+		final TaskExecution pausedTask = Instancio.of(TaskExecution.class)
+				.set(field(TaskExecution::getStatus), TaskStatus.PAUSED)
+				.create();
+		final TaskExecution completedTask = Instancio.of(TaskExecution.class)
+				.set(field(TaskExecution::getStatus), TaskStatus.COMPLETED)
+				.create();
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), PAUSING)
+				.set(field(JobExecution::getTasks), List.of(
+						pausedTask,
+						completedTask
+				))
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		
+		executionApiService.stop(jobDefinitionId, jobExecution.getId());
+		
+		assertEquals(STOPPED, jobExecution.getStatus());
+		assertEquals(TaskStatus.STOPPED, pausedTask.getStatus());
+		assertEquals(TaskStatus.COMPLETED, completedTask.getStatus());
+		verify(jobDefinitionService).save(jobDefinition);
+	}
+	
+	@Test
+	void shouldNotStopCompletedExecution() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), COMPLETED)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		
+		assertThrows(InvalidJobStatusTransitionException.class, () -> executionApiService.stop(jobDefinitionId, jobExecution.getId()));
+		
+		assertEquals(COMPLETED, jobExecution.getStatus());
+		verify(jobDefinitionService, never()).save(any());
+		verifyNoInteractions(jobExecutorService);
+	}
+	
+	@Test
+	void shouldNotStopExecutionThatDoesNotBelongToJob() {
+		final Long jobDefinitionId = 123L;
+		final Long jobExecutionId = 321L;
+		final JobDefinition jobDefinition = mock();
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinition.getExecutionById(jobExecutionId)).thenThrow(JobExecutionNotFoundException.class);
+		
+		assertThrows(JobExecutionNotFoundException.class, () -> executionApiService.stop(jobDefinitionId, jobExecutionId));
+		
 		verifyNoInteractions(jobExecutorService);
 	}
 	
@@ -172,30 +280,30 @@ class ExecutionApiServiceTest {
 	void shouldResume() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
-		final JobExecution jobExecution = mock();
-		when(jobExecution.getStatus()).thenReturn(PAUSED);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), PAUSED)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
-		final Job job = mock();
-		when(jobService.createResumedJob(jobDefinitionId)).thenReturn(Optional.of(job));
+		final Job job = Instancio.create(Job.class);
+		when(jobService.createResumedJob(jobExecution)).thenReturn(job);
 		
-		executionApiService.resume(jobDefinitionId);
-		
-		verify(jobExecutorService).execute(job);
-	}
-	
-	@Test
-	void shouldNotResumeIfJobHasNoExecution() {
-		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.empty());
-		
-		executionApiService.resume(jobDefinitionId);
-		
-		verifyNoInteractions(jobExecutorService);
+		try (final MockedStatic<TransactionSynchronizationManager> transactionSynchronizationManagerMockedStatic = mockStatic(TransactionSynchronizationManager.class)) {
+			executionApiService.resume(jobDefinitionId, jobExecution.getId());
+			
+			assertEquals(ACTIVE, jobExecution.getStatus());
+			verify(jobDefinitionService).save(jobDefinition);
+			verify(jobExecutorService).enqueue(job);
+			verify(jobExecutorService, never()).execute(job);
+			
+			transactionSynchronizationManagerMockedStatic.verify(() -> TransactionSynchronizationManager.registerSynchronization(transactionSynchronizationArgumentCaptor.capture()));
+			final TransactionSynchronization transactionSynchronization = transactionSynchronizationArgumentCaptor.getValue();
+			
+			transactionSynchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+			verify(jobExecutorService).execute(job);
+		}
 	}
 	
 	@ParameterizedTest
@@ -206,35 +314,33 @@ class ExecutionApiServiceTest {
 					"PAUSED"
 			}
 	)
-	void shouldNotResumeIfLastExecutionIsNotPaused(final JobStatus status) {
+	void shouldNotResumeExecutionThatIsNotPaused(final JobStatus status) {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
-		final JobExecution jobExecution = mock();
-		when(jobExecution.getStatus()).thenReturn(status);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), status)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
-		executionApiService.resume(jobDefinitionId);
+		assertThrows(InvalidJobStatusTransitionException.class, () -> executionApiService.resume(jobDefinitionId, jobExecution.getId()));
 		
-		verifyNoInteractions(jobExecutorService);
+		assertEquals(status, jobExecution.getStatus());
+		verifyNoInteractions(jobService, jobExecutorService);
 	}
 	
 	@Test
-	void shouldNotResumeIfJobServiceReturnsEmptyOptional() {
+	void shouldNotResumeExecutionThatDoesNotBelongToJob() {
 		final Long jobDefinitionId = 123L;
+		final Long jobExecutionId = 321L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinition.getExecutionById(jobExecutionId)).thenThrow(JobExecutionNotFoundException.class);
 		
-		final JobExecution jobExecution = mock();
-		when(jobExecution.getStatus()).thenReturn(PAUSED);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
+		assertThrows(JobExecutionNotFoundException.class, () -> executionApiService.resume(jobDefinitionId, jobExecutionId));
 		
-		when(jobService.createResumedJob(jobDefinitionId)).thenReturn(Optional.empty());
-		
-		executionApiService.resume(jobDefinitionId);
-		
-		verifyNoInteractions(jobExecutorService);
+		verifyNoInteractions(jobService, jobExecutorService);
 	}
 	
 	@Test

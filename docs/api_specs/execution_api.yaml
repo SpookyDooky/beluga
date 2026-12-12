@@ -4,78 +4,6 @@ info:
   version: '1.0'
 
 paths:
-  /jobs/{jobId}/start:
-    parameters:
-      - in: path
-        name: jobId
-        required: true
-        schema:
-          type: integer
-          example: 123
-        description: Id of the job
-    post:
-      description: Starts a job, does nothing if job already running
-      tags:
-        - Execution
-      responses:
-        204:
-          description: OK
-        404:
-          description: Not found
-  /jobs/{jobId}/stop:
-    parameters:
-      - in: path
-        name: jobId
-        required: true
-        schema:
-          type: integer
-          example: 123
-        description: Id of the job
-    post:
-      description: Stops a job, does nothing if job not running
-      tags:
-        - Execution
-      responses:
-        204:
-          description: OK
-        404:
-          description: Not found
-  /jobs/{jobId}/pause:
-    parameters:
-      - in: path
-        name: jobId
-        required: true
-        schema:
-          type: integer
-          example: 123
-        description: Id of the job
-    post:
-      description: Pauses a job, does nothing if job already paused
-      tags:
-        - Execution
-      responses:
-        204:
-          description: OK
-        404:
-          description: Not found
-  /jobs/{jobId}/resume:
-    parameters:
-      - in: path
-        name: jobId
-        required: true
-        schema:
-          type: integer
-          example: 123
-        description: Id of the job
-    post:
-      description: Resumes a job, does nothing if job was already running
-      tags:
-        - Execution
-      responses:
-        204:
-          description: OK
-        404:
-          description: Not found
   /jobs/{jobId}/executions/latest:
     parameters:
       - in: path
@@ -107,6 +35,33 @@ paths:
           type: integer
           example: 123
         description: Id of the job
+    post:
+      description: >-
+        Starts a new execution of the job. A job can only have one running execution at a time, so this fails while
+        another execution is PLANNED, ACTIVE, PAUSING or PAUSED.
+      tags:
+        - Execution
+      responses:
+        201:
+          description: The execution was created and started
+          headers:
+            Location:
+              description: URL of the new execution
+              schema:
+                type: string
+                example: http://localhost:8080/jobs/123/executions/321
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadExecutionDto"
+        404:
+          description: Job was not found
+        409:
+          description: The job already has a running execution; the error names it and its status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/errorResponse"
     get:
       description: Returns all job executions
       tags:
@@ -152,6 +107,106 @@ paths:
         404:
           description: Job or execution was not found
 
+  /jobs/{jobId}/executions/{executionId}/pause:
+    parameters:
+      - in: path
+        name: jobId
+        required: true
+        schema:
+          type: integer
+          example: 123
+        description: Id of the job
+      - in: path
+        name: executionId
+        required: true
+        schema:
+          type: integer
+          example: 321
+        description: Id of the job execution
+    post:
+      description: >-
+        Pauses the execution. Allowed when it is PLANNED or ACTIVE. Queued tasks are paused right away and the
+        execution becomes PAUSING; tasks that are already running finish first, after which the execution becomes
+        PAUSED. This can take up to the HTTP timeout, or longer for jobs with a low rate.
+      tags:
+        - Execution
+      responses:
+        204:
+          description: The execution is pausing
+        404:
+          description: Job or execution was not found, or the execution belongs to another job
+        409:
+          description: The execution can't be paused in its current status; the error names the status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/errorResponse"
+  /jobs/{jobId}/executions/{executionId}/resume:
+    parameters:
+      - in: path
+        name: jobId
+        required: true
+        schema:
+          type: integer
+          example: 123
+        description: Id of the job
+      - in: path
+        name: executionId
+        required: true
+        schema:
+          type: integer
+          example: 321
+        description: Id of the job execution
+    post:
+      description: >-
+        Resumes the execution and its paused tasks. Allowed only when it is PAUSED, so it fails while the execution is
+        still PAUSING.
+      tags:
+        - Execution
+      responses:
+        204:
+          description: The execution was resumed
+        404:
+          description: Job or execution was not found, or the execution belongs to another job
+        409:
+          description: The execution can't be resumed in its current status; the error names the status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/errorResponse"
+  /jobs/{jobId}/executions/{executionId}/stop:
+    parameters:
+      - in: path
+        name: jobId
+        required: true
+        schema:
+          type: integer
+          example: 123
+        description: Id of the job
+      - in: path
+        name: executionId
+        required: true
+        schema:
+          type: integer
+          example: 321
+        description: Id of the job execution
+    post:
+      description: >-
+        Stops the execution. Allowed when it is PLANNED, ACTIVE, PAUSING or PAUSED. Tasks that are running finish, queued and paused tasks are stopped.
+      tags:
+        - Execution
+      responses:
+        204:
+          description: The execution was stopped
+        404:
+          description: Job or execution was not found, or the execution belongs to another job
+        409:
+          description: The execution can't be stopped in its current status; the error names the status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/errorResponse"
+
 components:
   schemas:
 
@@ -168,6 +223,7 @@ components:
           type: string
           enum:
             - PLANNED
+            - PAUSING
             - PAUSED
             - STOPPED
             - ACTIVE
@@ -216,3 +272,23 @@ components:
         - id
         - status
         - url
+
+    errorResponse:
+      type: object
+      description: Returned when an operation isn't allowed in the execution's current state (ErrorResponseDto).
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          example: 409
+        errors:
+          type: array
+          items:
+            type: string
+            example: Execution 321 is STOPPED and can't be changed to PAUSED.
+      required:
+        - timestamp
+        - status
+        - errors

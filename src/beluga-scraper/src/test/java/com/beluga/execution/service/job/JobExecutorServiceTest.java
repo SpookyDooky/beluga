@@ -1,6 +1,7 @@
 package com.beluga.execution.service.job;
 
 import com.beluga.execution.event.job.JobFinishedEvent;
+import com.beluga.execution.event.job.JobInterruptedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.execution.event.task.TaskCompletedEvent;
 import com.beluga.execution.model.job.ExecutionConfiguration;
@@ -31,6 +32,7 @@ import static com.beluga.execution.model.task.TaskStatus.PAUSED;
 import static com.beluga.execution.model.task.TaskStatus.STOPPED;
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -57,7 +59,22 @@ class JobExecutorServiceTest {
 	private ArgumentCaptor<RateLimiter> rateLimiterArgumentCaptor;
 	@Captor
 	private ArgumentCaptor<JobStartedEvent> jobStartedEventArgumentCaptor;
+	@Captor
+	private ArgumentCaptor<JobInterruptedEvent> jobInterruptedEventArgumentCaptor;
 	
+	@Test
+	void shouldEnqueueJob() {
+		final Job job = createJob();
+		final List<Task> tasks = new ArrayList<>(job.getTasks());
+
+		jobExecutorService.enqueue(job);
+
+		assertTrue(job.getTasks().isEmpty());
+		tasks.forEach(task -> {
+			verify(jobTaskQueue).offerTask(task);
+		});
+	}
+
 	@Test
 	void shouldStartJob() throws Exception {
 		final Job job = spy(
@@ -69,20 +86,14 @@ class JobExecutorServiceTest {
 										.create()
 						).create()
 		);
-		
-		final List<Task> tasks = new ArrayList<>(job.getTasks());
 
 		final Task mockedTask = mock();
 		when(jobTaskQueue.pollTask(job.getId())).thenReturn(Optional.of(mockedTask));
 		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(false, true);
 
+		jobExecutorService.enqueue(job);
 		new Thread(() -> jobExecutorService.execute(job)).start();
 		Thread.sleep(750);
-
-		assertTrue(job.getTasks().isEmpty());
-		tasks.forEach(task -> {
-			verify(jobTaskQueue).offerTask(task);
-		});
 		
 		verify(applicationEventPublisher).publishEvent(jobStartedEventArgumentCaptor.capture());
 		final JobStartedEvent jobStartedEvent = jobStartedEventArgumentCaptor.getValue();
@@ -92,12 +103,97 @@ class JobExecutorServiceTest {
 
 		verify(worker).execute(mockedTask);
 	}
+
+	@Test
+	void shouldThrowWhenExecutingJobThatWasNotEnqueued() {
+		final Job job = createJob();
+
+		assertThrows(IllegalStateException.class, () -> jobExecutorService.execute(job));
+	}
+
+	@Test
+	void shouldNotRunJobThatWasPausedBeforeItStarted() {
+		final Job job = createJob();
+		jobExecutorService.enqueue(job);
+		jobExecutorService.pause(job.getId());
+
+		executeWithTimeout(job);
+
+		verify(applicationEventPublisher, never()).publishEvent(any(JobStartedEvent.class));
+		verifyNoInteractions(worker);
+	}
+
+	@Test
+	void shouldPublishJobInterruptedEventForJobThatWasPausedBeforeItStarted() {
+		final Job job = createJob();
+		jobExecutorService.enqueue(job);
+		jobExecutorService.pause(job.getId());
+
+		executeWithTimeout(job);
+
+		verify(applicationEventPublisher).publishEvent(jobInterruptedEventArgumentCaptor.capture());
+		final JobInterruptedEvent jobInterruptedEvent = jobInterruptedEventArgumentCaptor.getValue();
+
+		assertEquals(job.getJobDefinitionId(), jobInterruptedEvent.getJobDefinitionId());
+		assertEquals(job.getId(), jobInterruptedEvent.getJobExecutionId());
+	}
+
+	@Test
+	void shouldNotRunJobThatWasStoppedBeforeItStarted() {
+		final Job job = createJob();
+		jobExecutorService.enqueue(job);
+		jobExecutorService.stop(job.getId());
+
+		executeWithTimeout(job);
+
+		verify(applicationEventPublisher, never()).publishEvent(any(JobStartedEvent.class));
+		verifyNoInteractions(worker);
+	}
+
+	@Test
+	void shouldPublishJobFinishedEventForRunAfterPauseBeforeStart() {
+		final Job job = createJob();
+		jobExecutorService.enqueue(job);
+		jobExecutorService.pause(job.getId());
+		executeWithTimeout(job);
+
+		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(true);
+		jobExecutorService.enqueue(job);
+		executeWithTimeout(job);
+
+		verify(applicationEventPublisher).publishEvent(any(JobFinishedEvent.class));
+	}
+
+	@Test
+	void shouldDiscardJob() {
+		final Job job = createJob();
+		jobExecutorService.enqueue(job);
+
+		jobExecutorService.discard(job.getId());
+
+		verify(jobTaskQueue).clearTasks(job.getId());
+		assertThrows(IllegalStateException.class, () -> jobExecutorService.execute(job));
+	}
+
+	@Test
+	void shouldPublishJobFinishedEventForRunAfterDiscardOfInterruptedJob() {
+		final Job job = createJob();
+		jobExecutorService.enqueue(job);
+		jobExecutorService.pause(job.getId());
+		jobExecutorService.discard(job.getId());
+
+		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(true);
+		jobExecutorService.enqueue(job);
+		executeWithTimeout(job);
+
+		verify(applicationEventPublisher).publishEvent(any(JobFinishedEvent.class));
+	}
 	
 	@Test
 	void shouldStopJob() {
 		final Long jobId = 123L;
 		final Collection<Task> tasks = List.of(Instancio.create(Task.class));
-		when(jobTaskQueue.clearTasks(jobId)).thenReturn(tasks);
+		when(jobTaskQueue.clearTasks(jobId)).thenReturn(Optional.of(tasks));
 		
 		jobExecutorService.stop(jobId);
 		
@@ -110,13 +206,33 @@ class JobExecutorServiceTest {
 	void shouldPauseJob() {
 		final Long jobId = 123L;
 		final Collection<Task> tasks = List.of(Instancio.create(Task.class));
-		when(jobTaskQueue.clearTasks(jobId)).thenReturn(tasks);
+		when(jobTaskQueue.clearTasks(jobId)).thenReturn(Optional.of(tasks));
 		
 		jobExecutorService.pause(jobId);
 		
 		tasks.forEach(task -> {
 			verify(taskExecutionService).setStatusById(task.getId(), PAUSED);
 		});
+	}
+
+	@Test
+	void shouldNotFailWhenStoppingJobWithoutQueue() {
+		final Long jobId = 123L;
+		when(jobTaskQueue.clearTasks(jobId)).thenReturn(Optional.empty());
+
+		jobExecutorService.stop(jobId);
+
+		verifyNoInteractions(taskExecutionService);
+	}
+
+	@Test
+	void shouldNotFailWhenPausingJobWithoutQueue() {
+		final Long jobId = 123L;
+		when(jobTaskQueue.clearTasks(jobId)).thenReturn(Optional.empty());
+
+		jobExecutorService.pause(jobId);
+
+		verifyNoInteractions(taskExecutionService);
 	}
 
 	@Test
@@ -133,6 +249,7 @@ class JobExecutorServiceTest {
 			return null;
 		}).when(worker).execute(task);
 
+		jobExecutorService.enqueue(job);
 		executeWithTimeout(job);
 
 		verify(applicationEventPublisher).publishEvent(any(JobFinishedEvent.class));
@@ -144,6 +261,7 @@ class JobExecutorServiceTest {
 		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(false, true);
 		when(jobTaskQueue.pollTask(job.getId())).thenReturn(Optional.empty());
 
+		jobExecutorService.enqueue(job);
 		executeWithTimeout(job);
 
 		verifyNoInteractions(worker);
@@ -154,6 +272,7 @@ class JobExecutorServiceTest {
 		final Job job = createJob();
 		interruptDuringNextRun(job, () -> jobExecutorService.pause(job.getId()));
 
+		jobExecutorService.enqueue(job);
 		executeWithTimeout(job);
 
 		verify(applicationEventPublisher, never()).publishEvent(any(JobFinishedEvent.class));
@@ -164,6 +283,7 @@ class JobExecutorServiceTest {
 		final Job job = createJob();
 		interruptDuringNextRun(job, () -> jobExecutorService.stop(job.getId()));
 
+		jobExecutorService.enqueue(job);
 		executeWithTimeout(job);
 
 		verify(applicationEventPublisher, never()).publishEvent(any(JobFinishedEvent.class));
@@ -173,9 +293,11 @@ class JobExecutorServiceTest {
 	void shouldPublishJobFinishedEventForRunAfterPause() {
 		final Job job = createJob();
 		interruptDuringNextRun(job, () -> jobExecutorService.pause(job.getId()));
+		jobExecutorService.enqueue(job);
 		executeWithTimeout(job);
 
 		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(true);
+		jobExecutorService.enqueue(job);
 		executeWithTimeout(job);
 
 		verify(applicationEventPublisher).publishEvent(any(JobFinishedEvent.class));
@@ -184,13 +306,36 @@ class JobExecutorServiceTest {
 	@Test
 	void shouldPublishJobFinishedEventWhenPauseHappenedWhileJobWasNotRunning() {
 		final Job job = createJob();
-		when(jobTaskQueue.clearTasks(job.getId())).thenReturn(List.of());
+		when(jobTaskQueue.clearTasks(job.getId())).thenReturn(Optional.of(List.of()));
 		jobExecutorService.pause(job.getId());
 
 		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(true);
+		jobExecutorService.enqueue(job);
 		executeWithTimeout(job);
 
 		verify(applicationEventPublisher).publishEvent(any(JobFinishedEvent.class));
+	}
+
+	@Test
+	void shouldPublishJobInterruptedEventOnlyAfterRunningTasksOfPausedJobHaveFinished() {
+		final Job job = createJob();
+		final Task runningTask = mock();
+		final TaskCompletedEvent taskCompletedEvent = mock();
+		when(taskCompletedEvent.getJobId()).thenReturn(job.getId());
+
+		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(false, true);
+		when(jobTaskQueue.pollTask(job.getId())).thenReturn(Optional.of(runningTask));
+
+		jobExecutorService.enqueue(job);
+		new Thread(() -> jobExecutorService.execute(job)).start();
+		// The run has dispatched runningTask and is now waiting for it to finish.
+		verify(jobTaskQueue, timeout(5_000).times(2)).isQueueEmpty(job.getId());
+
+		jobExecutorService.pause(job.getId());
+		verify(applicationEventPublisher, after(500).never()).publishEvent(any(JobInterruptedEvent.class));
+
+		jobExecutorService.onTaskCompletedEvent(taskCompletedEvent);
+		verify(applicationEventPublisher, timeout(5_000)).publishEvent(any(JobInterruptedEvent.class));
 	}
 
 	private Job createJob() {
@@ -208,7 +353,7 @@ class JobExecutorServiceTest {
 	 */
 	private void interruptDuringNextRun(final Job job,
 	                                    final Runnable interruption) {
-		when(jobTaskQueue.clearTasks(job.getId())).thenReturn(List.of());
+		when(jobTaskQueue.clearTasks(job.getId())).thenReturn(Optional.of(List.of()));
 		when(jobTaskQueue.isQueueEmpty(job.getId())).thenReturn(false, true);
 		when(jobTaskQueue.pollTask(job.getId())).thenAnswer(invocation -> {
 			interruption.run();

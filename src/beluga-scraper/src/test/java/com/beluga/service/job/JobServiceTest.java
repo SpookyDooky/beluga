@@ -20,7 +20,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 import static org.instancio.Select.field;
@@ -108,15 +107,12 @@ class JobServiceTest {
 	
 	@Test
 	void shouldCreateResumedJob() {
-		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final Long jobExecutionId = 123L;
 		final JobExecution jobExecution = mock();
 		when(jobExecution.getId()).thenReturn(jobExecutionId);
 		when(jobExecution.getJobDefinition()).thenReturn(jobDefinition);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
 		
 		final TaskExecution taskExecution = Instancio.create(TaskExecution.class);
 		when(jobExecution.getTasksByStatus(TaskStatus.PAUSED)).thenReturn(List.of(taskExecution));
@@ -127,8 +123,7 @@ class JobServiceTest {
 		final Task task = Instancio.create(Task.class);
 		when(taskMapper.map(jobDefinition, taskExecution.getTaskDefinition())).thenReturn(task);
 		
-		final Job result = jobService.createResumedJob(jobDefinitionId)
-						.get();
+		final Job result = jobService.createResumedJob(jobExecution);
 		
 		assertSame(expected, result);
 		assertEquals(1, result.getTasks().size());
@@ -188,14 +183,24 @@ class JobServiceTest {
 	}
 
 	@Test
-	void shouldNotCreateResumedJobForJobWithNoExecutions() {
-		final Long jobDefinitionId = 123L;
+	void shouldCreateResumedJobWithoutTasksWhenNoTasksArePaused() {
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.empty());
+		final JobExecution jobExecution = mock();
+		when(jobExecution.getJobDefinition()).thenReturn(jobDefinition);
+		when(jobExecution.getTasksByStatus(TaskStatus.PAUSED)).thenReturn(List.of());
+		when(jobMapper.map(jobDefinition)).thenReturn(new Job());
 		
-		final Optional<Job> result = jobService.createResumedJob(jobDefinitionId);
+		final Job result = jobService.createResumedJob(jobExecution);
 		
-		assertTrue(result.isEmpty());
+		assertTrue(result.getTasks().isEmpty());
+	}
+	
+	@Test
+	void shouldRequireTransactionForCreatingResumedJob() throws NoSuchMethodException {
+		final Transactional transactional = JobService.class
+				.getMethod("createResumedJob", JobExecution.class)
+				.getAnnotation(Transactional.class);
+
+		assertEquals(Propagation.MANDATORY, transactional.propagation());
 	}
 }
