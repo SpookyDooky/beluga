@@ -20,27 +20,33 @@ import static com.beluga.model.job_definition.JobStatus.PLANNED;
 @Service
 public class JobScheduler {
 
-	private final JobExecutionService jobExecutionService;
-	private final JobService jobService;
-	private final JobExecutorService jobExecutorService;
+    private final JobExecutionService jobExecutionService;
+    private final JobService jobService;
+    private final JobExecutorService jobExecutorService;
 
-	public JobScheduler(final JobExecutionService jobExecutionService,
-	                    final JobService jobService,
-	                    final JobExecutorService jobExecutorService) {
-		this.jobExecutionService = jobExecutionService;
-		this.jobService = jobService;
-		this.jobExecutorService = jobExecutorService;
-	}
+    public JobScheduler(final JobExecutionService jobExecutionService,
+                        final JobService jobService,
+                        final JobExecutorService jobExecutorService) {
+        this.jobExecutionService = jobExecutionService;
+        this.jobService = jobService;
+        this.jobExecutorService = jobExecutorService;
+    }
 
-	/**
-	 * Continues the {@link Job}'s that had not finished when the application stopped.
-	 */
-	@Async
-	@EventListener(ApplicationReadyEvent.class)
-	@Transactional
-	public void startOutstandingJobs() {
-		jobExecutionService.findAllByStatus(List.of(PLANNED, ACTIVE)).stream()
-				.map(jobService::createActiveJob)
-				.forEach(jobExecutorService::execute);
-	}
+    /**
+     * Continues the {@link Job}'s that had not finished when the application stopped.
+     */
+    @Async
+    @EventListener(ApplicationReadyEvent.class)
+    @Transactional
+    public void startOutstandingJobs() {
+        jobExecutionService.findAllByStatus(List.of(
+                        PLANNED,
+                        ACTIVE
+                )).stream()
+                .map(jobService::createActiveJob)
+                .forEach(job -> {
+                    jobExecutorService.enqueue(job);
+                    jobExecutorService.execute(job);
+                });
+    }
 }

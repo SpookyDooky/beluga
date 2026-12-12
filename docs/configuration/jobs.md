@@ -12,7 +12,7 @@ This way of configuring jobs is mainly offered for ease of use, there is also a 
 for managing jobs which is more suited for a production environment. See the [Jobs API](../api_specs/job_api.yaml).
 
 Jobs configured here are saved when the application starts, but they are not started automatically. Start a job
-through the [Execution API](../api_specs/execution_api.yaml) with `POST /jobs/{jobId}/start`.
+through the [Execution API](../api_specs/execution_api.yaml) with `POST /jobs/{jobId}/executions`.
 
 A job is identified by its name. If a job with the same name already exists, including one created through the REST
 API, it is replaced on every startup. This lets you change a job by editing its configuration here, without renaming

@@ -6,6 +6,7 @@ import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.job.JobService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -14,6 +15,7 @@ import java.util.List;
 
 import static com.beluga.model.job_definition.JobStatus.ACTIVE;
 import static com.beluga.model.job_definition.JobStatus.PLANNED;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -45,8 +47,11 @@ class JobSchedulerTest {
 
 		jobScheduler.startOutstandingJobs();
 
-		verify(jobExecutorService).execute(firstJob);
-		verify(jobExecutorService).execute(secondJob);
+		final InOrder inOrder = inOrder(jobExecutorService);
+		inOrder.verify(jobExecutorService).enqueue(firstJob);
+		inOrder.verify(jobExecutorService).execute(firstJob);
+		inOrder.verify(jobExecutorService).enqueue(secondJob);
+		inOrder.verify(jobExecutorService).execute(secondJob);
 	}
 
 	@Test

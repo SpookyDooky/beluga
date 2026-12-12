@@ -1,8 +1,8 @@
 package com.beluga.model.job_definition;
 
 import com.beluga.execution.model.task.TaskDefinition;
+import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
 import com.beluga.model.job_definition.exception.TaskDefinitionNotFoundException;
-import jakarta.persistence.EntityNotFoundException;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.Test;
 
@@ -74,10 +74,48 @@ class JobDefinitionTest {
 	}
 	
 	@Test
-	void shouldThrowEntityNotFoundExceptionGetExecutionById() {
+	void shouldThrowJobExecutionNotFoundExceptionGetExecutionById() {
 		final JobDefinition jobDefinition = new JobDefinition();
 		
-		assertThrows(EntityNotFoundException.class, () -> jobDefinition.getExecutionById(123L));
+		final JobExecutionNotFoundException exception = assertThrows(
+				JobExecutionNotFoundException.class,
+				() -> jobDefinition.getExecutionById(123L)
+		);
+		
+		assertEquals("Could not find execution with specified id 123.", exception.getMessage());
+	}
+	
+	@Test
+	void shouldFindRunningExecution() {
+		final JobExecution jobExecution = mock();
+		when(jobExecution.isRunning()).thenReturn(true);
+		final JobDefinition jobDefinition = new JobDefinition();
+		jobDefinition.addExecution(jobExecution);
+		
+		final Optional<JobExecution> result = jobDefinition.findRunningExecution();
+		
+		assertSame(jobExecution, result.get());
+	}
+	
+	@Test
+	void shouldNotFindRunningExecutionWhenMostRecentExecutionIsNotRunning() {
+		final JobExecution jobExecution = mock();
+		when(jobExecution.isRunning()).thenReturn(false);
+		final JobDefinition jobDefinition = new JobDefinition();
+		jobDefinition.addExecution(jobExecution);
+		
+		final Optional<JobExecution> result = jobDefinition.findRunningExecution();
+		
+		assertTrue(result.isEmpty());
+	}
+	
+	@Test
+	void shouldNotFindRunningExecutionWhenJobHasNoExecutions() {
+		final JobDefinition jobDefinition = new JobDefinition();
+		
+		final Optional<JobExecution> result = jobDefinition.findRunningExecution();
+		
+		assertTrue(result.isEmpty());
 	}
 	
 	@Test
