@@ -56,6 +56,20 @@ public class JobDefinitionService {
     }
 
     /**
+     * Retrieves a {@link JobDefinition} by its id and locks its row until the transaction ends. Every status change of
+     * the job's {@link JobExecution}s takes this lock first, so those changes are serialized.
+     *
+     * @param id the id of the {@link JobDefinition}.
+     * @return the {@link JobDefinition}.
+     * @throws JobDefinitionNotFoundException in case no {@link JobDefinition} exists with the id.
+     */
+    @Transactional(propagation = MANDATORY)
+    public JobDefinition getByIdForUpdate(final Long id) {
+        return repository.findByIdForUpdate(id)
+                .orElseThrow(JobDefinitionNotFoundException::new);
+    }
+
+    /**
      * Retrieves a {@link JobDefinition} by its id if it exists.
      *
      * @param id the id of the {@link JobDefinition}.
