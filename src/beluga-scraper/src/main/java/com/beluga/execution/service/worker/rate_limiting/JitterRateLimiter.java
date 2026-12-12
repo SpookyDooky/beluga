@@ -33,15 +33,21 @@ public class JitterRateLimiter {
 	
 	public void acquire() {
 		final long acquireMs = (long) rateLimiter.acquire();
-		
-		final long jitterMs = ThreadLocalRandom.current().nextLong(minJitterMs, maxJitterMs);
-		sleep(jitterMs);
-		
+
+		if (hasJitterRange()) {
+			final long jitterMs = ThreadLocalRandom.current().nextLong(minJitterMs, maxJitterMs);
+			sleep(jitterMs);
+		}
+
 		if (ThreadLocalRandom.current().nextDouble() <= PROBABILITY_OF_EXTREME_VARIATION) {
 			sleep(acquireMs);
 		}
 	}
-	
+
+	private boolean hasJitterRange() {
+		return maxJitterMs > minJitterMs;
+	}
+
 	private void sleep(final long ms) {
 		try {
 			Thread.sleep(ms);
