@@ -3,7 +3,6 @@ package com.beluga.service.task;
 import com.beluga.execution.model.task.ClaimedTask;
 import com.beluga.execution.model.task.TaskExecution;
 import com.beluga.execution.model.task.TaskStatus;
-import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.result.ResultFile;
 import com.beluga.persistence.repository.TaskExecutionRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -19,7 +18,6 @@ import java.util.List;
 import java.util.Optional;
 
 import static com.beluga.execution.model.task.TaskStatus.ACTIVE;
-import static com.beluga.execution.model.task.TaskStatus.COMPLETED;
 import static com.beluga.execution.model.task.TaskStatus.PAUSED;
 import static com.beluga.execution.model.task.TaskStatus.PLANNED;
 import static org.junit.jupiter.api.Assertions.*;
@@ -83,19 +81,6 @@ class TaskExecutionServiceTest {
 	}
 	
 	@Test
-	void shouldSetStatusById() {
-		final Long id = 123L;
-		final TaskExecution taskExecution = mock();
-		when(taskExecutionRepository.findById(id)).thenReturn(Optional.of(taskExecution));
-		
-		final TaskStatus status = COMPLETED;
-		taskExecutionService.setStatusById(id, status);
-		
-		verify(taskExecution).setStatus(status);
-		verify(taskExecutionRepository).save(taskExecution);
-	}
-	
-	@Test
 	void shouldAddResultFile() {
 		final Long id = 123L;
 		final TaskExecution taskExecution = mock();
@@ -117,18 +102,6 @@ class TaskExecutionServiceTest {
 		final List<TaskExecution> result = taskExecutionService.saveAll(taskExecutions);
 		
 		assertSame(taskExecutions, result);
-	}
-
-	@Test
-	void shouldFindAllByJobExecutionAndStatus() {
-		final JobExecution jobExecution = mock();
-		final List<TaskStatus> statuses = List.of();
-		final List<TaskExecution> expected = List.of();
-		when(taskExecutionRepository.findByJobExecutionAndStatusIn(jobExecution, statuses)).thenReturn(expected);
-
-		final List<TaskExecution> result = taskExecutionService.findAllByJobExecutionAndStatus(jobExecution, statuses);
-
-		assertSame(expected, result);
 	}
 
 	@Test

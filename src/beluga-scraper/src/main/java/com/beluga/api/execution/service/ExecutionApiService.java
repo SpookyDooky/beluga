@@ -13,6 +13,7 @@ import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
 import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.job.JobDefinitionService;
 import com.beluga.service.job.JobService;
+import com.beluga.service.task.TaskExecutionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -29,15 +30,18 @@ public class ExecutionApiService {
     private final JobDefinitionService jobDefinitionService;
     private final JobService jobService;
     private final JobExecutorService jobExecutorService;
+    private final TaskExecutionService taskExecutionService;
     private final ReadJobExecutionMapper readJobExecutionMapper;
 
     public ExecutionApiService(final JobDefinitionService jobDefinitionService,
                                final JobService jobService,
                                final JobExecutorService jobExecutorService,
+                               final TaskExecutionService taskExecutionService,
                                final ReadJobExecutionMapper readJobExecutionMapper) {
         this.jobDefinitionService = jobDefinitionService;
         this.jobService = jobService;
         this.jobExecutorService = jobExecutorService;
+        this.taskExecutionService = taskExecutionService;
         this.readJobExecutionMapper = readJobExecutionMapper;
     }
 
@@ -69,21 +73,13 @@ public class ExecutionApiService {
     }
 
     /**
-     * Enqueues the {@link Job} right away, so a pause or stop in this or a later transaction always finds its tasks, and
-     * runs it once the transaction has committed, so the executor never reads uncommitted state. On a rollback the
-     * enqueued {@link Job} is discarded.
+     * Runs the {@link Job} once the transaction has committed, so the run sees the tasks it has to claim.
      */
     private void startExecution(final Job job) {
-        jobExecutorService.enqueue(job);
-
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
-            public void afterCompletion(final int status) {
-                if (status == STATUS_COMMITTED) {
-                    jobExecutorService.execute(job);
-                } else {
-                    jobExecutorService.discard(job.getId());
-                }
+            public void afterCommit() {
+                jobExecutorService.execute(job);
             }
         });
     }
@@ -102,16 +98,15 @@ public class ExecutionApiService {
         final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
         final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
 
-        // PAUSING until the tasks that are already running have finished, then the executor reports it as PAUSED.
+        // PAUSING until the tasks that are already running have finished, then the run reports it as PAUSED.
         jobExecution.transitionTo(PAUSING);
         jobDefinitionService.save(jobDefinition);
 
-        jobExecutorService.pause(jobExecutionId);
+        taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(TaskStatus.PLANNED), TaskStatus.PAUSED);
     }
 
     /**
-     * Stops a {@link JobExecution}. The tasks of a pausing or paused {@link JobExecution} are stopped as well, as they are
-     * no longer queued.
+     * Stops a {@link JobExecution}, together with its planned and paused tasks.
      *
      * @param jobDefinitionId id of the {@link JobDefinition} the {@link JobExecution} belongs to.
      * @param jobExecutionId  id of the {@link JobExecution} to stop.
@@ -123,16 +118,15 @@ public class ExecutionApiService {
                      final Long jobExecutionId) {
         final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
         final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
-        final boolean wasPaused = jobExecution.isPausing() || jobExecution.isPaused();
 
         jobExecution.transitionTo(STOPPED);
-        if (wasPaused) {
-            jobExecution.getTasksByStatus(TaskStatus.PAUSED)
-                    .forEach(taskExecution -> taskExecution.setStatus(TaskStatus.STOPPED));
-        }
-
         jobDefinitionService.save(jobDefinition);
-        jobExecutorService.stop(jobExecutionId);
+
+        taskExecutionService.setStatusByJobExecutionId(
+                jobExecutionId,
+                List.of(TaskStatus.PLANNED, TaskStatus.PAUSED),
+                TaskStatus.STOPPED
+        );
     }
 
     /**
@@ -160,7 +154,9 @@ public class ExecutionApiService {
         jobExecution.transitionTo(ACTIVE);
         jobDefinitionService.save(jobDefinition);
 
-        final Job job = jobService.createResumedJob(jobExecution);
+        taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(TaskStatus.PAUSED), TaskStatus.PLANNED);
+
+        final Job job = jobService.createJob(jobExecution);
         startExecution(job);
     }
 

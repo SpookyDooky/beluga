@@ -4,11 +4,14 @@ import com.beluga.execution.model.job.Job;
 import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.job.JobService;
+import com.beluga.service.task.TaskExecutionService;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -26,17 +29,22 @@ public class JobScheduler {
     private final JobExecutionService jobExecutionService;
     private final JobService jobService;
     private final JobExecutorService jobExecutorService;
+    private final TaskExecutionService taskExecutionService;
 
     public JobScheduler(final JobExecutionService jobExecutionService,
                         final JobService jobService,
-                        final JobExecutorService jobExecutorService) {
+                        final JobExecutorService jobExecutorService,
+                        final TaskExecutionService taskExecutionService) {
         this.jobExecutionService = jobExecutionService;
         this.jobService = jobService;
         this.jobExecutorService = jobExecutorService;
+        this.taskExecutionService = taskExecutionService;
     }
 
     /**
-     * Continues the {@link Job}'s that had not finished when the application stopped.
+     * Continues the {@link Job}'s that had not finished when the application stopped. Their tasks that were running were
+     * cut off, so they are planned again. The {@link Job}'s run once this transaction has committed, so they see those
+     * tasks.
      */
     @Async
     @EventListener(ApplicationReadyEvent.class)
@@ -44,15 +52,22 @@ public class JobScheduler {
     public void startOutstandingJobs() {
         finishPausingJobs();
 
-        jobExecutionService.findAllByStatus(List.of(
+        final List<Job> jobs = jobExecutionService.findAllByStatus(List.of(
                         PLANNED,
                         ACTIVE
                 )).stream()
-                .map(jobService::createActiveJob)
-                .forEach(job -> {
-                    jobExecutorService.enqueue(job);
-                    jobExecutorService.execute(job);
-                });
+                .map(jobExecution -> {
+                    taskExecutionService.setStatusByJobExecutionId(jobExecution.getId(), List.of(TaskStatus.ACTIVE), TaskStatus.PLANNED);
+                    return jobService.createJob(jobExecution);
+                })
+                .toList();
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                jobs.forEach(jobExecutorService::execute);
+            }
+        });
     }
 
     /**
@@ -62,8 +77,7 @@ public class JobScheduler {
     private void finishPausingJobs() {
         jobExecutionService.findAllByStatus(List.of(PAUSING))
                 .forEach(jobExecution -> {
-                    jobExecution.getTasksByStatus(TaskStatus.ACTIVE)
-                            .forEach(taskExecution -> taskExecution.setStatus(TaskStatus.PAUSED));
+                    taskExecutionService.setStatusByJobExecutionId(jobExecution.getId(), List.of(TaskStatus.ACTIVE), TaskStatus.PAUSED);
                     jobExecution.transitionTo(PAUSED);
                 });
     }
