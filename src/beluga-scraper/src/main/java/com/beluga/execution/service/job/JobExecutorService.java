@@ -127,11 +127,18 @@ public class JobExecutorService {
 	public void stop(final Long jobId) {
 		markAsInterrupted(jobId);
 
-		jobTaskQueue.clearTasks(jobId).stream()
+		final Collection<Task> remainingTasks = jobTaskQueue.clearTasks(jobId);
+
+		// A job that has already been paused or stopped has no queue anymore.
+		if (remainingTasks == null) {
+			return;
+		}
+
+		remainingTasks.stream()
 				.map(Task::getId)
 				.forEach(taskId -> taskExecutionService.setStatusById(taskId, STOPPED));
 	}
-	
+
 	/**
 	 * Pauses a running {@link Job}, and takes care of pausing all the remaining tasks.
 	 *
@@ -140,7 +147,14 @@ public class JobExecutorService {
 	public void pause(final Long jobId) {
 		markAsInterrupted(jobId);
 
-		jobTaskQueue.clearTasks(jobId).stream()
+		final Collection<Task> remainingTasks = jobTaskQueue.clearTasks(jobId);
+
+		// A job that has already been paused or stopped has no queue anymore.
+		if (remainingTasks == null) {
+			return;
+		}
+
+		remainingTasks.stream()
 				.map(Task::getId)
 				.forEach(taskId -> taskExecutionService.setStatusById(taskId, PAUSED));
 	}

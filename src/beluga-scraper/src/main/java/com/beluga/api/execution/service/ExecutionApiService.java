@@ -61,25 +61,23 @@ public class ExecutionApiService {
     }
 
     /**
-     * Stops a job, after the method is finished it is guaranteed a job is stopped.
+     * Pauses a {@link JobExecution}.
      *
-     * @param jobDefinitionId id of the {@link Job}'s {@link JobDefinition} to stop.
+     * @param jobDefinitionId id of the {@link JobDefinition} the {@link JobExecution} belongs to.
+     * @param jobExecutionId  id of the {@link JobExecution} to pause.
+     * @throws JobExecutionNotFoundException       in case the {@link JobDefinition} has no {@link JobExecution} with the id.
+     * @throws InvalidJobStatusTransitionException in case the {@link JobExecution} can't be paused in its current status.
      */
     @Transactional
-    public void stop(final Long jobDefinitionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getById(jobDefinitionId);
-        final Optional<JobExecution> latestExecutionOptional = jobDefinition.getMostRecentExecution();
+    public void pause(final Long jobDefinitionId,
+                      final Long jobExecutionId) {
+        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
 
-        if (latestExecutionOptional.isPresent()) {
-            final JobExecution latestExecution = latestExecutionOptional.get();
+        jobExecution.transitionTo(PAUSED);
+        jobDefinitionService.save(jobDefinition);
 
-            if (latestExecution.getStatus() == COMPLETED) {
-                return;
-            }
-
-            jobDefinitionService.setJobExecutionStatusById(STOPPED, jobDefinitionId, latestExecution.getId());
-            jobExecutorService.stop(latestExecution.getId());
-        }
+        jobExecutorService.pause(jobExecutionId);
     }
 
     /**
