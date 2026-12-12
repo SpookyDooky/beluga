@@ -98,6 +98,10 @@ public class JobExecution {
 		return RUNNING_STATUSES.contains(status);
 	}
 
+	public boolean isPaused() {
+		return PAUSED == status;
+	}
+
 	public JobDefinition getJobDefinition() {
 		return jobDefinition;
 	}
