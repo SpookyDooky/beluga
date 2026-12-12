@@ -1,7 +1,9 @@
 package com.beluga.service.task;
 
+import com.beluga.execution.model.task.TaskDefinition;
 import com.beluga.execution.model.task.TaskExecution;
 import com.beluga.execution.model.task.TaskStatus;
+import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.result.ResultFile;
 import com.beluga.persistence.repository.TaskExecutionRepository;
@@ -15,6 +17,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import static com.beluga.execution.model.task.TaskStatus.ACTIVE;
+import static com.beluga.execution.model.task.TaskStatus.PLANNED;
 import static org.springframework.transaction.annotation.Propagation.MANDATORY;
 
 @Service
@@ -120,5 +124,69 @@ public class TaskExecutionService {
     public List<TaskExecution> findAllByJobExecutionAndStatus(final JobExecution jobExecution,
                                                               final Collection<TaskStatus> statuses) {
         return taskExecutionRepository.findByJobExecutionAndStatusIn(jobExecution, statuses);
+    }
+
+    /**
+     * Creates a PLANNED {@link TaskExecution} for every active {@link TaskDefinition} of a {@link JobDefinition}, with a
+     * single insert, so the task definitions are never loaded.
+     *
+     * @param jobExecutionId  the id of the {@link JobExecution} the tasks belong to.
+     * @param jobDefinitionId the id of the {@link JobDefinition} whose active task definitions are used.
+     * @return the number of {@link TaskExecution}'s created.
+     */
+    @Transactional(propagation = MANDATORY)
+    public int createPlannedTasks(final Long jobExecutionId,
+                                  final Long jobDefinitionId) {
+        return taskExecutionRepository.insertPlannedTasksForActiveTaskDefinitions(jobExecutionId, jobDefinitionId);
+    }
+
+    /**
+     * Claims the next PLANNED {@link TaskExecution} of a {@link JobExecution}, in id order, by setting it to ACTIVE.
+     * <p>
+     * The row is locked while it is claimed. A pause or stop that changes the planned tasks at the same time therefore
+     * either runs after the claim, and leaves the claimed task alone, or before it, and the claim finds no planned task.
+     *
+     * @param jobExecutionId the id of the {@link JobExecution}.
+     * @return the claimed {@link TaskExecution}, empty if the {@link JobExecution} has no PLANNED tasks left.
+     */
+    @Transactional
+    public Optional<TaskExecution> claimNextPlannedTask(final Long jobExecutionId) {
+        final Optional<TaskExecution> taskExecutionOptional = taskExecutionRepository.findFirstByJobExecutionIdAndStatusOrderByIdAsc(jobExecutionId, PLANNED);
+
+        taskExecutionOptional.ifPresent(taskExecution -> {
+            taskExecution.setStatus(ACTIVE);
+            taskExecutionRepository.save(taskExecution);
+        });
+
+        return taskExecutionOptional;
+    }
+
+    /**
+     * Changes the status of all {@link TaskExecution}'s of a {@link JobExecution} that have one of the current statuses,
+     * with a single update, so the tasks are never loaded.
+     *
+     * @param jobExecutionId  the id of the {@link JobExecution}.
+     * @param currentStatuses the statuses of the {@link TaskExecution}'s to change.
+     * @param status          the new status.
+     * @return the number of {@link TaskExecution}'s changed.
+     */
+    @Transactional(propagation = MANDATORY)
+    public int setStatusByJobExecutionId(final Long jobExecutionId,
+                                         final Collection<TaskStatus> currentStatuses,
+                                         final TaskStatus status) {
+        return taskExecutionRepository.updateStatusByJobExecutionIdAndStatusIn(jobExecutionId, currentStatuses, status);
+    }
+
+    /**
+     * Checks whether a {@link JobExecution} has any {@link TaskExecution} with one of the statuses.
+     *
+     * @param jobExecutionId the id of the {@link JobExecution}.
+     * @param statuses       the statuses to look for.
+     * @return true if at least one {@link TaskExecution} has one of the statuses.
+     */
+    @Transactional
+    public boolean hasTasksWithStatus(final Long jobExecutionId,
+                                      final Collection<TaskStatus> statuses) {
+        return taskExecutionRepository.existsByJobExecutionIdAndStatusIn(jobExecutionId, statuses);
     }
 }

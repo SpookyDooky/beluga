@@ -1,5 +1,6 @@
 package com.beluga.execution.model.job;
 
+import com.beluga.execution.model.task.ScrapingConfiguration;
 import com.beluga.execution.model.task.Task;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
@@ -21,6 +22,10 @@ public class Job {
 	private String jobName;
 
 	private ExecutionConfiguration executionConfiguration;
+	/**
+	 * The scraping configuration of the {@link JobDefinition} when the run started, used for every task of the run.
+	 */
+	private ScrapingConfiguration scrapingConfiguration;
 	
 	private final List<Task> tasks = new ArrayList<>();
 	
@@ -56,6 +61,14 @@ public class Job {
 		this.executionConfiguration = executionConfiguration;
 	}
 
+	public ScrapingConfiguration getScrapingConfiguration() {
+		return scrapingConfiguration;
+	}
+	
+	public void setScrapingConfiguration(final ScrapingConfiguration scrapingConfiguration) {
+		this.scrapingConfiguration = scrapingConfiguration;
+	}
+	
 	public List<Task> getTasks() {
 		return tasks;
 	}
