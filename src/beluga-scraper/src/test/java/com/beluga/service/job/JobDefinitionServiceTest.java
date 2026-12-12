@@ -24,7 +24,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import static com.beluga.model.job_definition.JobStatus.ACTIVE;
 import static com.beluga.model.job_definition.JobStatus.COMPLETED;
+import static com.beluga.model.job_definition.JobStatus.PLANNED;
 import static com.beluga.test_utils.TestReflectionUtility.assertAnnotationPresentOnMethod;
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.*;
@@ -93,6 +95,35 @@ class JobDefinitionServiceTest {
 	}
 	
 	@Test
+	void shouldGetByIdForUpdate() {
+		final Long id = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(id)).thenReturn(Optional.of(jobDefinition));
+		
+		final JobDefinition result = jobDefinitionService.getByIdForUpdate(id);
+		
+		assertSame(jobDefinition, result);
+	}
+	
+	@Test
+	void shouldThrowJobDefinitionNotFoundExceptionForGetByIdForUpdate() {
+		final Long id = 123L;
+		when(repository.findByIdForUpdate(id)).thenReturn(Optional.empty());
+		
+		assertThrows(JobDefinitionNotFoundException.class, () -> jobDefinitionService.getByIdForUpdate(id));
+	}
+	
+	@Test
+	void shouldHaveTransactionalAnnotationOnGetByIdForUpdate() {
+		assertAnnotationPresentOnMethod(
+				JobDefinitionService.class,
+				Transactional.class,
+				"getByIdForUpdate",
+				Long.class
+		);
+	}
+	
+	@Test
 	void shouldFindById() {
 		final Long id = 123L;
 		final Optional<JobDefinition> optional = Optional.empty();
@@ -128,19 +159,85 @@ class JobDefinitionServiceTest {
 	}
 	
 	@Test
-	void shouldSetJobExecutionStatusById() {
+	void shouldActivatePlannedJobExecution() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findById(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 		
-		final Long jobExecutionId = 321L;
-		final JobExecution jobExecution = mock();
-		when(jobDefinition.getExecutionById(jobExecutionId)).thenReturn(jobExecution);
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), PLANNED)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
-		jobDefinitionService.setJobExecutionStatusById(COMPLETED, jobDefinitionId, jobExecutionId);
+		jobDefinitionService.activateJobExecution(jobDefinitionId, jobExecution.getId());
 		
-		verify(jobExecution).setStatus(COMPLETED);
+		assertEquals(ACTIVE, jobExecution.getStatus());
 		verify(repository).save(jobDefinition);
+	}
+	
+	@ParameterizedTest
+	@EnumSource(
+			value = JobStatus.class,
+			names = {
+					"PLANNED"
+			},
+			mode = EXCLUDE
+	)
+	void shouldNotActivateJobExecutionThatIsNotPlanned(final JobStatus status) {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), status)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		
+		jobDefinitionService.activateJobExecution(jobDefinitionId, jobExecution.getId());
+		
+		assertEquals(status, jobExecution.getStatus());
+		verify(repository, never()).save(any());
+	}
+	
+	@Test
+	void shouldCompleteActiveJobExecution() {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), ACTIVE)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		
+		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
+
+		assertEquals(COMPLETED, jobExecution.getStatus());
+		verify(repository).save(jobDefinition);
+	}
+	
+	@ParameterizedTest
+	@EnumSource(
+			value = JobStatus.class,
+			names = {
+					"ACTIVE"
+			},
+			mode = EXCLUDE
+	)
+	void shouldNotCompleteJobExecutionThatIsNotActive(final JobStatus status) {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), status)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		
+		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
+
+		assertEquals(status, jobExecution.getStatus());
+		verify(repository, never()).save(any());
 	}
 	
 	@Test
@@ -230,52 +327,5 @@ class JobDefinitionServiceTest {
 				jobDefinition.getName(),
 				jobDefinitionService.getNameById(jobDefinition.getId())
 		);
-	}
-
-	@ParameterizedTest
-	@EnumSource(value = JobStatus.class, names = {"ACTIVE", "PAUSED"})
-	void shouldHaveRunningJobWhenLatestExecutionIsActiveOrPaused(final JobStatus status) {
-		final Long id = 123L;
-		mockLatestExecutionWithStatus(id, status);
-
-		assertTrue(jobDefinitionService.hasRunningJob(id));
-	}
-
-	@ParameterizedTest
-	@EnumSource(value = JobStatus.class, names = {"ACTIVE", "PAUSED"}, mode = EXCLUDE)
-	void shouldNotHaveRunningJobWhenLatestExecutionIsNotActiveOrPaused(final JobStatus status) {
-		final Long id = 123L;
-		mockLatestExecutionWithStatus(id, status);
-
-		assertFalse(jobDefinitionService.hasRunningJob(id));
-	}
-
-	@Test
-	void shouldNotHaveRunningJobWhenJobHasNoExecutions() {
-		final Long id = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.empty());
-		when(repository.findById(id)).thenReturn(Optional.of(jobDefinition));
-
-		assertFalse(jobDefinitionService.hasRunningJob(id));
-	}
-
-	@Test
-	void shouldThrowWhenCheckingForRunningJobOfNonExistingJob() {
-		final Long id = 123L;
-		when(repository.findById(id)).thenReturn(Optional.empty());
-
-		assertThrows(JobDefinitionNotFoundException.class, () -> jobDefinitionService.hasRunningJob(id));
-	}
-
-	private void mockLatestExecutionWithStatus(final Long id,
-	                                           final JobStatus status) {
-		final JobExecution jobExecution = Instancio.of(JobExecution.class)
-				.set(field(JobExecution::getStatus), status)
-				.create();
-
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinition.getMostRecentExecution()).thenReturn(Optional.of(jobExecution));
-		when(repository.findById(id)).thenReturn(Optional.of(jobDefinition));
 	}
 }
