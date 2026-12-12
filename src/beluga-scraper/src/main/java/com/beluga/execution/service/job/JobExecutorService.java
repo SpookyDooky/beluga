@@ -1,16 +1,15 @@
 package com.beluga.execution.service.job;
 
 import com.beluga.execution.event.job.JobFinishedEvent;
-import com.beluga.execution.event.job.JobInterruptedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.execution.event.task.TaskCompletedEvent;
 import com.beluga.execution.event.task.TaskFailedEvent;
 import com.beluga.execution.model.job.Job;
-import com.beluga.execution.model.task.Task;
-import com.beluga.execution.service.task.JobTaskQueue;
+import com.beluga.execution.model.task.ClaimedTask;
 import com.beluga.execution.service.worker.Worker;
 import com.beluga.execution.service.worker.rate_limiting.JitterRateLimiter;
 import com.beluga.logging.ContextLogger;
+import com.beluga.mapper.task.TaskMapper;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.service.task.TaskExecutionService;
 import org.springframework.context.ApplicationEventPublisher;
@@ -19,98 +18,79 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
-import java.util.Set;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static com.beluga.execution.model.task.TaskStatus.PAUSED;
-import static com.beluga.execution.model.task.TaskStatus.STOPPED;
-
 /**
- * This service takes care of starting the correct amount of {@link Worker}'s for each {@link JobDefinition}.
- * Furthermore, for each {@link JobDefinition} it also places all tasks in the {@link JobTaskQueue}.
+ * Runs the {@link Job}'s of {@link JobDefinition}'s. A run claims the PLANNED tasks of its execution from the database one
+ * at a time, at the configured rate, and hands each to a {@link Worker}.
+ * <p>
+ * Pausing or stopping an execution changes the status of its PLANNED tasks in the database, so the run finds no more
+ * tasks to claim and ends once the tasks it already handed out have finished.
  */
 @Service
 public class JobExecutorService {
 
     private final ContextLogger logger;
-    private final JobTaskQueue jobTaskQueue;
     private final ApplicationEventPublisher eventPublisher;
     private final Worker worker;
     private final TaskExecutionService taskExecutionService;
+    private final TaskMapper taskMapper;
 
-    private final Map<Long, Job> jobIdJobMap = new ConcurrentHashMap<>();
     private final Map<Long, AtomicInteger> jobActiveTasks = new ConcurrentHashMap<>();
-    private final Set<Long> interruptedJobs = ConcurrentHashMap.newKeySet();
 
     public JobExecutorService(final ContextLogger logger,
-                              final JobTaskQueue jobTaskQueue,
                               final ApplicationEventPublisher eventPublisher,
                               final Worker worker,
-                              final TaskExecutionService taskExecutionService) {
+                              final TaskExecutionService taskExecutionService,
+                              final TaskMapper taskMapper) {
         this.logger = logger;
-        this.jobTaskQueue = jobTaskQueue;
         this.eventPublisher = eventPublisher;
         this.worker = worker;
         this.taskExecutionService = taskExecutionService;
+        this.taskMapper = taskMapper;
     }
 
     /**
-     * Registers a {@link Job} and places all its tasks in the {@link JobTaskQueue}, without running it yet.
+     * Runs a {@link Job} until its execution has no PLANNED tasks left and all tasks it started have finished.
      * <p>
-     * Call this inside the transaction that starts or resumes the {@link Job}, so a pause or stop that comes in afterwards
-     * always finds its tasks and can interrupt it, even before {@link #execute(Job)} runs.
-     *
-     * @param job the {@link Job} to register.
-     */
-    public void enqueue(final Job job) {
-        job.getTasks().forEach(jobTaskQueue::offerTask);
-        job.getTasks().clear();
-
-        jobIdJobMap.put(job.getId(), job);
-        jobActiveTasks.put(job.getId(), new AtomicInteger(0));
-    }
-
-    /**
-     * Runs a {@link Job} that has been registered with {@link #enqueue(Job)}.
-     * When the {@link Job} was paused or stopped between {@link #enqueue(Job)} and this method running, it is not ran.
+     * Call this only after the transaction that created, resumed or recovered the execution has committed, so the run
+     * sees its tasks.
      *
      * @param job the {@link Job} to run.
-     * @throws IllegalStateException in case the {@link Job} has not been registered with {@link #enqueue(Job)}.
      */
     @Async
-    @SuppressWarnings("PMD.ConfusingTernary")
     public void execute(final Job job) {
-        if (!jobIdJobMap.containsKey(job.getId())) {
-            throw new IllegalStateException("Job " + job.getId() + " has to be enqueued before it can be executed.");
-        } else if (interruptedJobs.contains(job.getId())) {
-            logger.info("Not executing job, it was interrupted before it started.");
-            eventPublisher.publishEvent(new JobInterruptedEvent(job.getJobDefinitionId(), job.getId()));
-            removeJob(job.getId());
-            return;
-        }
-
         logger.info("Executing job");
 
+        jobActiveTasks.put(job.getId(), new AtomicInteger(0));
         eventPublisher.publishEvent(new JobStartedEvent(job.getJobDefinitionId(), job.getId()));
 
         final JitterRateLimiter jitterRateLimiter = new JitterRateLimiter(job.getExecutionConfiguration().getTasksPerSecond());
-        execute(job.getId(), jitterRateLimiter);
+        dispatchTasks(job, jitterRateLimiter);
+
+        waitForAllTasksToFinish(job.getId());
+
+        // Removed before the run is reported as finished: that can make the execution PAUSED, after which a resume
+        // starts a new run of the same execution with its own counter.
+        jobActiveTasks.remove(job.getId());
+        eventPublisher.publishEvent(new JobFinishedEvent(job.getJobDefinitionId(), job.getId()));
     }
 
-    private void execute(final Long jobId,
-                         final JitterRateLimiter rateLimiter) {
-        while (!jobTaskQueue.isQueueEmpty(jobId)) {
+    private void dispatchTasks(final Job job,
+                               final JitterRateLimiter rateLimiter) {
+        while (true) {
             rateLimiter.acquire();
 
-            jobTaskQueue.pollTask(jobId)
-                    .ifPresent(task -> {
-                        jobActiveTasks.get(jobId).incrementAndGet();
-                        worker.execute(task);
-                    });
-        }
+            final Optional<ClaimedTask> claimedTaskOptional = taskExecutionService.claimNextPlannedTask(job.getId());
+            if (claimedTaskOptional.isEmpty()) {
+                return;
+            }
 
-        waitForAllTasksToFinish(jobId);
+            jobActiveTasks.get(job.getId()).incrementAndGet();
+            worker.execute(taskMapper.map(job, claimedTaskOptional.get()));
+        }
     }
 
     private void waitForAllTasksToFinish(final Long jobId) {
@@ -121,38 +101,6 @@ public class JobExecutorService {
                 throw new IllegalStateException(e);
             }
         }
-
-        // An interrupted job is not finished, but it no longer has any tasks running.
-        if (interruptedJobs.remove(jobId)) {
-            eventPublisher.publishEvent(new JobInterruptedEvent(
-                    jobIdJobMap.get(jobId).getJobDefinitionId(),
-                    jobId
-            ));
-        } else {
-            eventPublisher.publishEvent(new JobFinishedEvent(
-                    jobIdJobMap.get(jobId).getJobDefinitionId(),
-                    jobId
-            ));
-        }
-
-        removeJob(jobId);
-    }
-
-    private void removeJob(final Long jobId) {
-        interruptedJobs.remove(jobId);
-        jobIdJobMap.remove(jobId);
-        jobActiveTasks.remove(jobId);
-    }
-
-    /**
-     * Removes a {@link Job} that has been registered with {@link #enqueue(Job)} but will never be executed, for example
-     * because the transaction that registered it was rolled back. The statuses of its tasks are not changed.
-     *
-     * @param jobId the id of the {@link Job}.
-     */
-    public void discard(final Long jobId) {
-        jobTaskQueue.clearTasks(jobId);
-        removeJob(jobId);
     }
 
     @Async
@@ -165,44 +113,5 @@ public class JobExecutorService {
     @EventListener
     public void onTaskFailedEvent(final TaskFailedEvent event) {
         jobActiveTasks.get(event.getJobId()).decrementAndGet();
-    }
-
-    /**
-     * Stops a running {@link Job}, and takes care of changing the status of all remaining tasks.
-     *
-     * @param jobId the id of the {@link Job}.
-     */
-    public void stop(final Long jobId) {
-        markAsInterrupted(jobId);
-        jobTaskQueue.clearTasks(jobId).ifPresent(remainingTasks -> remainingTasks.stream()
-                .map(Task::getId)
-                .forEach(taskId -> taskExecutionService.setStatusById(taskId, STOPPED))
-        );
-    }
-
-    /**
-     * Pauses a running {@link Job}, and takes care of pausing all the remaining tasks.
-     *
-     * @param jobId the id of the {@link Job}.
-     */
-    public void pause(final Long jobId) {
-        markAsInterrupted(jobId);
-        jobTaskQueue.clearTasks(jobId).ifPresent(remainingTasks -> remainingTasks
-                .stream()
-                .map(Task::getId)
-                .forEach(taskId -> taskExecutionService.setStatusById(taskId, PAUSED))
-        );
-    }
-
-    /**
-     * Only marks a {@link Job} that has been registered, meaning it has been enqueued and has not finished yet, as otherwise no
-     * run would clear the mark and the next run of this {@link Job} would not report that it finished.
-     * <br><br>
-     * A mark set between {@link #enqueue(Job)} and {@link #execute(Job)} makes {@link #execute(Job)} skip the run.
-     */
-    private void markAsInterrupted(final Long jobId) {
-        if (jobIdJobMap.containsKey(jobId)) {
-            interruptedJobs.add(jobId);
-        }
     }
 }

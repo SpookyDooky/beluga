@@ -1,6 +1,7 @@
 package com.beluga.service.job;
 
 import com.beluga.execution.model.task.TaskDefinition;
+import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.logging.CloseableContext;
 import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.JobDefinition;
@@ -8,6 +9,7 @@ import com.beluga.model.job_definition.JobExecution;
 import com.beluga.persistence.repository.JobDefinitionRepository;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
 import com.beluga.service.task.TaskDefinitionService;
+import com.beluga.service.task.TaskExecutionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,13 +27,16 @@ public class JobDefinitionService {
     private final ContextLogger logger;
     private final JobDefinitionRepository repository;
     private final TaskDefinitionService taskDefinitionService;
+    private final TaskExecutionService taskExecutionService;
 
     public JobDefinitionService(final ContextLogger logger,
                                 final JobDefinitionRepository repository,
-                                final TaskDefinitionService taskDefinitionService) {
+                                final TaskDefinitionService taskDefinitionService,
+                                final TaskExecutionService taskExecutionService) {
         this.logger = logger;
         this.repository = repository;
         this.taskDefinitionService = taskDefinitionService;
+        this.taskExecutionService = taskExecutionService;
     }
 
     /**
@@ -112,16 +117,22 @@ public class JobDefinitionService {
     }
 
     /**
-     * Moves a {@link JobExecution} from ACTIVE to COMPLETED. A PAUSING execution, paused right as its last tasks
-     * finished, is completed as well: all its tasks are done, so there is nothing left to pause. Any other status is
-     * left alone, for example when the execution was stopped while its last tasks finished.
+     * Decides the status of a {@link JobExecution} once a run has ended, meaning it has no PLANNED or ACTIVE tasks left.
+     * This is decided under the row lock, so a pause or stop that was still committing when the run ended is taken into
+     * account.
+     * <ul>
+     *     <li>ACTIVE: COMPLETED.</li>
+     *     <li>PAUSING: PAUSED when it has PAUSED tasks. Without them all its tasks are done, as it was paused right as its
+     *     last tasks finished, so there is nothing left to pause and it is COMPLETED.</li>
+     *     <li>Any other status is left alone, for example when the execution was stopped while its last tasks finished.</li>
+     * </ul>
      *
      * @param jobDefinitionId the {@link JobDefinition} the {@link JobExecution} belongs to.
      * @param jobExecutionId  the id of the {@link JobExecution}.
      */
     @Transactional
-    public void completeJobExecution(final Long jobDefinitionId,
-                                     final Long jobExecutionId) {
+    public void finishJobExecutionRun(final Long jobDefinitionId,
+                                      final Long jobExecutionId) {
         try (final CloseableContext ignored = logger.withKeys(Map.of(
                 JOB_ID, jobDefinitionId.toString(),
                 JOB_EXECUTION_ID, jobExecutionId.toString()
@@ -129,43 +140,24 @@ public class JobDefinitionService {
             final JobDefinition jobDefinition = getByIdForUpdate(jobDefinitionId);
             final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
 
-            if (jobExecution.isPausing()) {
+            if (jobExecution.isActive()) {
+                jobExecution.transitionTo(COMPLETED);
+            } else if (jobExecution.isPausing() && hasPausedTasks(jobExecutionId)) {
+                jobExecution.transitionTo(PAUSED);
+            } else if (jobExecution.isPausing()) {
                 logger.info("Job execution was paused as its last tasks finished, marking it as completed.");
-            } else if (!jobExecution.isActive()) {
-                logger.info("Job execution no longer active, not marking it as completed.");
+                jobExecution.transitionTo(COMPLETED);
+            } else {
+                logger.info("Job execution no longer running, not changing its status.");
                 return;
             }
 
-            jobExecution.transitionTo(COMPLETED);
             repository.save(jobDefinition);
         }
     }
 
-    /**
-     * Moves a {@link JobExecution} from PAUSING to PAUSED, once the tasks that were running when it was paused have
-     * finished. Any other status is left alone, for example when the execution was stopped while those tasks finished.
-     *
-     * @param jobDefinitionId the {@link JobDefinition} the {@link JobExecution} belongs to.
-     * @param jobExecutionId  the id of the {@link JobExecution}.
-     */
-    @Transactional
-    public void finishPausingJobExecution(final Long jobDefinitionId,
-                                          final Long jobExecutionId) {
-        try (final CloseableContext ignored = logger.withKeys(Map.of(
-                JOB_ID, jobDefinitionId.toString(),
-                JOB_EXECUTION_ID, jobExecutionId.toString()
-        ))) {
-            final JobDefinition jobDefinition = getByIdForUpdate(jobDefinitionId);
-            final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
-
-            if (!jobExecution.isPausing()) {
-                logger.info("Job execution is no longer pausing, not marking it as paused.");
-                return;
-            }
-
-            jobExecution.transitionTo(PAUSED);
-            repository.save(jobDefinition);
-        }
+    private boolean hasPausedTasks(final Long jobExecutionId) {
+        return taskExecutionService.hasTasksWithStatus(jobExecutionId, List.of(TaskStatus.PAUSED));
     }
 
     @Transactional
