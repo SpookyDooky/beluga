@@ -187,4 +187,68 @@ class JobExecutionTest {
 
 		assertFalse(jobExecution.isPaused());
 	}
+
+    @ParameterizedTest
+    @EnumSource(
+            value = JobStatus.class,
+            names = {
+                    "PLANNED"
+            },
+            mode = INCLUDE
+    )
+    void shouldBePlanned(final JobStatus status) {
+        final JobExecution jobExecution = Instancio.of(JobExecution.class)
+                .set(field(JobExecution::getStatus), status)
+                .create();
+
+        assertTrue(jobExecution.isPlanned());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = JobStatus.class,
+            names = {
+                    "PLANNED"
+            },
+            mode = EXCLUDE
+    )
+    void shouldNotBePlanned(final JobStatus status) {
+        final JobExecution jobExecution = Instancio.of(JobExecution.class)
+                .set(field(JobExecution::getStatus), status)
+                .create();
+
+        assertFalse(jobExecution.isPlanned());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = JobStatus.class,
+            names = {
+                    "ACTIVE"
+            },
+            mode = INCLUDE
+    )
+    void shouldBeActive(final JobStatus status) {
+        final JobExecution jobExecution = Instancio.of(JobExecution.class)
+                .set(field(JobExecution::getStatus), status)
+                .create();
+
+        assertTrue(jobExecution.isActive());
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = JobStatus.class,
+            names = {
+                    "ACTIVE"
+            },
+            mode = EXCLUDE
+    )
+    void shouldNotBeActive(final JobStatus status) {
+        final JobExecution jobExecution = Instancio.of(JobExecution.class)
+                .set(field(JobExecution::getStatus), status)
+                .create();
+
+        assertFalse(jobExecution.isActive());
+    }
 }

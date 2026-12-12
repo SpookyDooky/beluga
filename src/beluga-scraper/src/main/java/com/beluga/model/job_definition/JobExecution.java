@@ -102,6 +102,14 @@ public class JobExecution {
 		return PAUSED == status;
 	}
 
+	public boolean isPlanned() {
+		return PLANNED == status;
+	}
+
+	public boolean isActive() {
+		return ACTIVE == status;
+	}
+
 	public JobDefinition getJobDefinition() {
 		return jobDefinition;
 	}

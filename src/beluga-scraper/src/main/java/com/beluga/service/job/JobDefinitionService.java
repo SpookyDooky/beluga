@@ -1,9 +1,10 @@
 package com.beluga.service.job;
 
 import com.beluga.execution.model.task.TaskDefinition;
+import com.beluga.logging.CloseableContext;
+import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
-import com.beluga.model.job_definition.JobStatus;
 import com.beluga.persistence.repository.JobDefinitionRepository;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
 import com.beluga.service.task.TaskDefinitionService;
@@ -11,22 +12,25 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URL;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
+import static com.beluga.logging.ContextKeys.JOB_EXECUTION_ID;
+import static com.beluga.logging.ContextKeys.JOB_ID;
+import static com.beluga.model.job_definition.JobStatus.ACTIVE;
+import static com.beluga.model.job_definition.JobStatus.COMPLETED;
 import static org.springframework.transaction.annotation.Propagation.MANDATORY;
 
 @Service
 public class JobDefinitionService {
 
+    private final ContextLogger logger;
     private final JobDefinitionRepository repository;
     private final TaskDefinitionService taskDefinitionService;
 
-    public JobDefinitionService(final JobDefinitionRepository repository,
+    public JobDefinitionService(final ContextLogger logger,
+                                final JobDefinitionRepository repository,
                                 final TaskDefinitionService taskDefinitionService) {
+        this.logger = logger;
         this.repository = repository;
         this.taskDefinitionService = taskDefinitionService;
     }
@@ -90,22 +94,49 @@ public class JobDefinitionService {
     }
 
     /**
-     * Sets the status of a {@link JobExecution}.
+     * Moves a {@link JobExecution} from PLANNED to ACTIVE. Any other status is left alone: a resumed or recovered
+     * execution is already ACTIVE, and an execution that was paused or stopped before it started must stay that way.
      *
-     * @param status          the status to set.
      * @param jobDefinitionId the {@link JobDefinition} the {@link JobExecution} belongs to.
      * @param jobExecutionId  the id of the {@link JobExecution}.
      */
     @Transactional
-    public void setJobExecutionStatusById(final JobStatus status,
-                                          final Long jobDefinitionId,
-                                          final Long jobExecutionId) {
-        final JobDefinition jobDefinition = getById(jobDefinitionId);
-
+    public void activateJobExecution(final Long jobDefinitionId,
+                                     final Long jobExecutionId) {
+        final JobDefinition jobDefinition = getByIdForUpdate(jobDefinitionId);
         final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
-        jobExecution.setStatus(status);
 
-        repository.save(jobDefinition);
+        if (jobExecution.isPlanned()) {
+            jobExecution.transitionTo(ACTIVE);
+            repository.save(jobDefinition);
+        }
+    }
+
+    /**
+     * Moves a {@link JobExecution} from ACTIVE to COMPLETED. Any other status is left alone, for example when the
+     * execution was paused or stopped while its last tasks finished.
+     *
+     * @param jobDefinitionId the {@link JobDefinition} the {@link JobExecution} belongs to.
+     * @param jobExecutionId  the id of the {@link JobExecution}.
+     */
+    @Transactional
+    public void completeJobExecution(final Long jobDefinitionId,
+                                     final Long jobExecutionId) {
+        try (final CloseableContext ignored = logger.withKeys(Map.of(
+                JOB_ID, jobDefinitionId.toString(),
+                JOB_EXECUTION_ID, jobExecutionId.toString()
+        ))) {
+            final JobDefinition jobDefinition = getByIdForUpdate(jobDefinitionId);
+            final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
+
+            if (!jobExecution.isActive()) {
+                logger.info("Job execution no longer active, not marking it as completed.");
+                return;
+            }
+
+            jobExecution.transitionTo(COMPLETED);
+            repository.save(jobDefinition);
+        }
     }
 
     @Transactional
@@ -136,6 +167,7 @@ public class JobDefinitionService {
 
     /**
      * Checks whether a {@link JobDefinition} exists with a certain name.
+     *
      * @param name the name to check for.
      */
     @Transactional
@@ -145,6 +177,7 @@ public class JobDefinitionService {
 
     /**
      * Deletes a {@link JobDefinition} with a specified name.
+     *
      * @param name the name.
      */
     @Transactional
@@ -155,20 +188,5 @@ public class JobDefinitionService {
     @Transactional
     public String getNameById(final Long id) {
         return getById(id).getName();
-    }
-
-    /**
-     * Checks whether the latest {@link JobExecution} of a {@link JobDefinition} is either active or paused.
-     *
-     * @param id the id of the {@link JobDefinition}.
-     * @return true if the latest {@link JobExecution} is active or paused, false otherwise or if there are none.
-     * @throws JobDefinitionNotFoundException in case no {@link JobDefinition} exists with the id.
-     */
-    @Transactional
-    public boolean hasRunningJob(final Long id) {
-        return getById(id).getMostRecentExecution()
-                .map(JobExecution::getStatus)
-                .filter(status -> status == JobStatus.ACTIVE || status == JobStatus.PAUSED)
-                .isPresent();
     }
 }
