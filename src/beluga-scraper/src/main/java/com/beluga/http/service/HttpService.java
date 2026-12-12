@@ -3,6 +3,9 @@ package com.beluga.http.service;
 import com.beluga.activity_logging.activitiy.RequestActivity;
 import com.beluga.activity_logging.event.ActivityEvent;
 import com.beluga.http.model.HttpResult;
+import com.beluga.http.proxy.model.ProxyConfiguration;
+import com.beluga.http.proxy.model.ProxyCredentials;
+import com.beluga.http.proxy.provider.ProxyProvider;
 import com.beluga.http.user_agent.provider.UserAgentProvider;
 import com.beluga.logging.CloseableContext;
 import com.beluga.logging.ContextKeys;
@@ -10,6 +13,7 @@ import com.beluga.logging.ContextLogger;
 import com.beluga.properties.BelugaScraperProperties;
 import com.beluga.properties.http.HttpProperties;
 import com.beluga.util.TimingService;
+import org.jsoup.Connection;
 import org.jsoup.Connection.Method;
 import org.jsoup.Connection.Response;
 import org.jsoup.Jsoup;
@@ -33,6 +37,7 @@ public class HttpService {
         // server that stops sending the body blocks the read forever. With HttpURLConnection the timeout covers connecting
         // and reading the complete response. jsoup reads this property on every request.
         System.setProperty("jsoup.useHttpClient", "false");
+        System.setProperty("jdk.http.auth.tunneling.disabledSchemes", "");
     }
 
     private final ContextLogger logger;
@@ -40,17 +45,20 @@ public class HttpService {
     private final TimingService timingService;
     private final HttpProperties httpProperties;
     private final UserAgentProvider userAgentProvider;
+    private final ProxyProvider proxyProvider;
 
     public HttpService(final ContextLogger logger,
                        final ApplicationEventPublisher applicationEventPublisher,
                        final TimingService timingService,
                        final BelugaScraperProperties belugaScraperProperties,
-                       final UserAgentProvider userAgentProvider) {
+                       final UserAgentProvider userAgentProvider,
+                       final ProxyProvider proxyProvider) {
         this.logger = logger;
         this.applicationEventPublisher = applicationEventPublisher;
         this.timingService = timingService;
         this.httpProperties = belugaScraperProperties.getHttp();
         this.userAgentProvider = userAgentProvider;
+        this.proxyProvider = proxyProvider;
     }
 
     public Optional<HttpResult> get(final URL url) {
@@ -67,13 +75,21 @@ public class HttpService {
         ))) {
             logger.info("Executing HTTP request.");
 
-            final Response response = Jsoup.connect(url.toString())
+            final ProxyConfiguration proxyConfiguration = proxyProvider.getProxy();
+            final Connection connection = Jsoup.connect(url.toString())
                     .method(httpMethod)
                     .userAgent(userAgentProvider.getUserAgent())
+                    .proxy(proxyConfiguration.getProxy())
                     .timeout((int) httpProperties.getTimeout().toMillis())
                     .maxBodySize((int) httpProperties.getMaxBodySizeAsBytes() + 1)
-                    .ignoreContentType(true)
-                    .execute();
+                    .ignoreContentType(true);
+
+            if (proxyConfiguration.hasCredentials()) {
+                final ProxyCredentials credentials = proxyConfiguration.getCredentials();
+                connection.auth(context -> context.isProxy() ? context.credentials(credentials.getUsername(), credentials.getPassword()) : null);
+            }
+
+            final Response response = connection.execute();
             final byte[] body = response.bodyAsBytes();
 
             publishRequestActivity(url, timingUuid, true);
