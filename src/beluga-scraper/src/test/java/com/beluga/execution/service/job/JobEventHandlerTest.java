@@ -10,13 +10,11 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import static com.beluga.model.job_definition.JobStatus.ACTIVE;
-import static com.beluga.model.job_definition.JobStatus.COMPLETED;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class JobEventHandlerTest {
-	
+
 	@Mock
 	private JobDefinitionService jobDefinitionService;
 	
@@ -29,7 +27,7 @@ class JobEventHandlerTest {
 		
 		jobEventHandler.onJobStartedEvent(event);
 		
-		verify(jobDefinitionService).setJobExecutionStatusById(ACTIVE, event.getJobDefinitionId(), event.getJobExecutionId());
+		verify(jobDefinitionService).activateJobExecution(event.getJobDefinitionId(), event.getJobExecutionId());
 	}
 	
 	@Test
@@ -38,6 +36,6 @@ class JobEventHandlerTest {
 		
 		jobEventHandler.onJobFinishedEvent(event);
 		
-		verify(jobDefinitionService).setJobExecutionStatusById(COMPLETED, event.getJobDefinitionId(), event.getJobExecutionId());
+		verify(jobDefinitionService).completeJobExecution(event.getJobDefinitionId(), event.getJobExecutionId());
 	}
 }

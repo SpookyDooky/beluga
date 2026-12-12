@@ -3,7 +3,6 @@ package com.beluga.execution.service.job;
 import com.beluga.execution.event.job.JobEvent;
 import com.beluga.execution.event.job.JobFinishedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
-import com.beluga.logging.ContextLogger;
 import com.beluga.service.job.JobDefinitionService;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -13,13 +12,10 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class JobEventHandler {
-	
-	private final ContextLogger logger;
+
 	private final JobDefinitionService jobDefinitionService;
 	
-	public JobEventHandler(final ContextLogger logger,
-	                       final JobDefinitionService jobDefinitionService) {
-		this.logger = logger;
+	public JobEventHandler(final JobDefinitionService jobDefinitionService) {
 		this.jobDefinitionService = jobDefinitionService;
 	}
 	

@@ -14,7 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -107,21 +106,22 @@ public class JobService {
 	}
 	
 	/**
-	 * Creates a {@link Job} for a {@link Job} that has previously been paused.
+	 * Creates a {@link Job} to resume a paused {@link JobExecution}, containing its paused tasks.
+	 * <p>
+	 * The {@link Job} is also created when there are no paused tasks, so that executing it completes the execution.
 	 *
-	 * @param jobDefinitionId the id of the {@link JobDefinition}.
-	 * @return optional {@link Job} if there is no previous execution or the previous execution has been completed it will be empty.
+	 * @param jobExecution the {@link JobExecution} to resume.
+	 * @return the {@link Job}.
 	 */
-	@Transactional
-	public Optional<Job> createResumedJob(final Long jobDefinitionId) {
-		final JobDefinition jobDefinition = jobDefinitionService.getById(jobDefinitionId);
-		final Optional<JobExecution> latestExecutionOptional = jobDefinition.getMostRecentExecution();
-		
-		if (latestExecutionOptional.isEmpty()) {
-			return Optional.empty();
-		}
-		
-		return createResumedJob(latestExecutionOptional.get());
+	@Transactional(propagation = MANDATORY)
+	public Job createResumedJob(final JobExecution jobExecution) {
+		final List<TaskExecution> pausedTasks = jobExecution.getTasksByStatus(PAUSED);
+
+		return createResumedJob(
+				pausedTasks,
+				jobExecution.getJobDefinition(),
+				jobExecution
+		);
 	}
 	
 	/**
@@ -138,17 +138,6 @@ public class JobService {
 		return createResumedJob(unfinishedTasks, jobExecution.getJobDefinition(), jobExecution);
 	}
 
-	private Optional<Job> createResumedJob(final JobExecution jobExecution) {
-		final List<TaskExecution> pausedTasks = jobExecution.getTasksByStatus(PAUSED);
-		if (pausedTasks.isEmpty()) {
-			return Optional.empty();
-		}
-		
-		final JobDefinition jobDefinition = jobExecution.getJobDefinition();
-		
-		return Optional.of(createResumedJob(pausedTasks, jobDefinition, jobExecution));
-	}
-	
 	private Job createResumedJob(final List<TaskExecution> taskExecutions,
 	                             final JobDefinition jobDefinition,
 	                             final JobExecution jobExecution) {
