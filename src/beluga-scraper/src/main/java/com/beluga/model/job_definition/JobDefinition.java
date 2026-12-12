@@ -3,6 +3,7 @@ package com.beluga.model.job_definition;
 import com.beluga.execution.model.task.TaskDefinition;
 import com.beluga.model.job_definition.configuration.execution_configuration.ExecutionDefinition;
 import com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingDefinition;
+import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
 import com.beluga.model.job_definition.exception.TaskDefinitionNotFoundException;
 import jakarta.persistence.*;
 
@@ -136,6 +137,14 @@ public class JobDefinition {
 		return Optional.of(executions.getFirst());
 	}
 	
+	/**
+	 * @return the most recent {@link JobExecution} if it is still running, otherwise empty.
+	 */
+	public Optional<JobExecution> findRunningExecution() {
+		return getMostRecentExecution()
+				.filter(JobExecution::isRunning);
+	}
+	
 	public Optional<JobExecution> findExecutionById(final Long executionId) {
 		return executions.stream()
 				.filter(execution -> executionId.equals(execution.getId()))
@@ -144,7 +153,7 @@ public class JobDefinition {
 	
 	public JobExecution getExecutionById(final Long executionId) {
 		return findExecutionById(executionId)
-				.orElseThrow(() -> new EntityNotFoundException("Could not find execution with specified id " + executionId + "."));
+				.orElseThrow(() -> new JobExecutionNotFoundException(executionId));
 	}
 	
 	public boolean hasExecutionById(final Long executionId) {
