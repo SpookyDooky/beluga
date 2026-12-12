@@ -1,7 +1,6 @@
 package com.beluga.execution.service.job;
 
 import com.beluga.execution.event.job.JobFinishedEvent;
-import com.beluga.execution.event.job.JobInterruptedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.service.job.JobDefinitionService;
 import org.instancio.Instancio;
@@ -37,15 +36,6 @@ class JobEventHandlerTest {
 		
 		jobEventHandler.onJobFinishedEvent(event);
 		
-		verify(jobDefinitionService).completeJobExecution(event.getJobDefinitionId(), event.getJobExecutionId());
-	}
-
-	@Test
-	void shouldOnJobInterruptedEvent() {
-		final JobInterruptedEvent event = Instancio.create(JobInterruptedEvent.class);
-
-		jobEventHandler.onJobInterruptedEvent(event);
-
-		verify(jobDefinitionService).finishPausingJobExecution(event.getJobDefinitionId(), event.getJobExecutionId());
+		verify(jobDefinitionService).finishJobExecutionRun(event.getJobDefinitionId(), event.getJobExecutionId());
 	}
 }

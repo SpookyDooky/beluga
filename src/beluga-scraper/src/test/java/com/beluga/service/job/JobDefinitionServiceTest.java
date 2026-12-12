@@ -1,6 +1,7 @@
 package com.beluga.service.job;
 
 import com.beluga.execution.model.task.TaskDefinition;
+import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
@@ -8,6 +9,7 @@ import com.beluga.model.job_definition.JobStatus;
 import com.beluga.persistence.repository.JobDefinitionRepository;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
 import com.beluga.service.task.TaskDefinitionService;
+import com.beluga.service.task.TaskExecutionService;
 import jakarta.persistence.EntityNotFoundException;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,7 @@ import java.util.Set;
 import static com.beluga.model.job_definition.JobStatus.ACTIVE;
 import static com.beluga.model.job_definition.JobStatus.COMPLETED;
 import static com.beluga.model.job_definition.JobStatus.PAUSED;
+import static com.beluga.model.job_definition.JobStatus.PAUSING;
 import static com.beluga.model.job_definition.JobStatus.PLANNED;
 import static com.beluga.test_utils.TestReflectionUtility.assertAnnotationPresentOnMethod;
 import static org.instancio.Select.field;
@@ -44,6 +47,8 @@ class JobDefinitionServiceTest {
 	private JobDefinitionRepository repository;
 	@Mock
 	private TaskDefinitionService taskDefinitionService;
+	@Mock
+	private TaskExecutionService taskExecutionService;
 	
 	@InjectMocks
 	private JobDefinitionService jobDefinitionService;
@@ -204,83 +209,80 @@ class JobDefinitionServiceTest {
 	}
 	
 	@Test
-	void shouldCompleteActiveJobExecution() {
+	void shouldCompleteActiveJobExecutionWhenItsRunFinishes() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
 		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 		
-		final JobExecution jobExecution = mock();
-		when(jobExecution.isActive()).thenReturn(true);
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), ACTIVE)
+				.create();
 		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
-		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
+		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
 
-		verify(jobExecution).transitionTo(COMPLETED);
-		verify(repository).save(jobDefinition);
-	}
-	
-	@Test
-	void shouldNotCompleteJobExecutionThatIsNotActive() {
-		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-		
-		final JobExecution jobExecution = mock();
-		when(jobExecution.isActive()).thenReturn(false);
-
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
-
-		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
-
-		verify(jobExecution, never()).transitionTo(COMPLETED);
-		verify(repository, never()). save(any());
-	}
-
-	@Test
-	void shouldCompletePausingJobExecution() {
-		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-
-		final JobExecution jobExecution = mock();
-		when(jobExecution.isPausing()).thenReturn(true);
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
-
-		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
-
-		verify(jobExecution).transitionTo(COMPLETED);
+		assertEquals(COMPLETED, jobExecution.getStatus());
 		verify(repository).save(jobDefinition);
 	}
 
 	@Test
-	void shouldFinishPausingJobExecution() {
+	void shouldPausePausingJobExecutionWithPausedTasksWhenItsRunFinishes() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
 		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 
-		final JobExecution jobExecution = mock();
-		when(jobExecution.isPausing()).thenReturn(true);
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), PAUSING)
+				.create();
 		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(taskExecutionService.hasTasksWithStatus(jobExecution.getId(), List.of(TaskStatus.PAUSED))).thenReturn(true);
 
-		jobDefinitionService.finishPausingJobExecution(jobDefinitionId, jobExecution.getId());
+		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
 
-		verify(jobExecution).transitionTo(PAUSED);
+		assertEquals(PAUSED, jobExecution.getStatus());
 		verify(repository).save(jobDefinition);
 	}
 
 	@Test
-	void shouldNotFinishPausingJobExecutionThatIsNotPausing() {
+	void shouldCompletePausingJobExecutionWithoutPausedTasksWhenItsRunFinishes() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
 		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 
-		final JobExecution jobExecution = mock();
-		when(jobExecution.isPausing()).thenReturn(false);
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), PAUSING)
+				.create();
+		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(taskExecutionService.hasTasksWithStatus(jobExecution.getId(), List.of(TaskStatus.PAUSED))).thenReturn(false);
+
+		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
+
+		assertEquals(COMPLETED, jobExecution.getStatus());
+		verify(repository).save(jobDefinition);
+	}
+
+	@ParameterizedTest
+	@EnumSource(
+			value = JobStatus.class,
+			names = {
+					"ACTIVE",
+					"PAUSING"
+			},
+			mode = EXCLUDE
+	)
+	void shouldNotChangeJobExecutionThatIsNoLongerRunningWhenItsRunFinishes(final JobStatus status) {
+		final Long jobDefinitionId = 123L;
+		final JobDefinition jobDefinition = mock();
+		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getStatus), status)
+				.create();
 		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 
-		jobDefinitionService.finishPausingJobExecution(jobDefinitionId, jobExecution.getId());
+		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
 
-		verify(jobExecution, never()).transitionTo(PAUSED);
+		assertEquals(status, jobExecution.getStatus());
 		verify(repository, never()).save(any());
 	}
 	

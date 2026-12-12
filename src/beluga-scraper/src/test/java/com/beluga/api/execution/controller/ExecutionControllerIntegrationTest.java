@@ -1,15 +1,21 @@
 package com.beluga.api.execution.controller;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
+import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.job.dto.base.BaseExecutionConfigurationDto;
 import com.beluga.api.job.dto.read.ReadJobDefinitionDto;
 import com.beluga.api.job.dto.write.WriteJobDefinitionDto;
 import com.beluga.api.task.dto.UpdateTaskDto;
+import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.integration_test.BaseIntegrationTest;
 import com.beluga.result_storage.file_system.FileSystemResultDataStoreProvider;
+import com.beluga.scraping.ScrapingService;
+import com.beluga.scraping.model.ScrapingResult;
 import org.awaitility.Awaitility;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.TestTemplate;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -17,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.URL;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +36,12 @@ import java.util.concurrent.Future;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Answers.RETURNS_DEEP_STUBS;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -43,9 +55,17 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 	 * dispatched after a jitter of several seconds.
 	 */
 	private static final double SLOW_TASKS_PER_SECOND = 0.1;
+	/**
+	 * Fast enough that an execution finishes its tasks within a few seconds, and slow enough that a test can pause it
+	 * after some, but not all, of its tasks have run.
+	 */
+	private static final double FAST_TASKS_PER_SECOND = 2;
+	private static final int NUMBER_OF_TASKS_OF_FAST_JOB = 10;
 
 	@MockitoBean(answers = RETURNS_DEEP_STUBS)
 	private FileSystemResultDataStoreProvider fileSystemResultDataStoreProvider;
+	@MockitoBean
+	private ScrapingService scrapingService;
 
 	@Autowired
 	private MockMvc mvc;
@@ -96,6 +116,46 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 				.andReturn();
 
 		return objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobExecutionDto.class);
+	}
+
+	ReadJobDefinitionDto createFastJob() throws Exception {
+		final WriteJobDefinitionDto writeJobDefinitionDto = Instancio.of(WriteJobDefinitionDto.class)
+				.set(field(BaseExecutionConfigurationDto::getTasksPerSecond), FAST_TASKS_PER_SECOND)
+				.create();
+
+		final MvcResult result = mvc.perform(post("/jobs")
+				.content(objectMapper.writeValueAsString(writeJobDefinitionDto))
+				.contentType(APPLICATION_JSON)
+		).andReturn();
+
+		final ReadJobDefinitionDto readJobDefinitionDto = objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobDefinitionDto.class);
+
+		final UpdateTaskDto updateTaskDto = Instancio.of(UpdateTaskDto.class)
+				.set(field(UpdateTaskDto::getUrls), Instancio.ofList(URL.class).size(NUMBER_OF_TASKS_OF_FAST_JOB).create())
+				.create();
+		mvc.perform(put("/jobs/" + readJobDefinitionDto.getId() + "/tasks")
+				.content(objectMapper.writeValueAsString(updateTaskDto))
+				.contentType(APPLICATION_JSON)
+		).andExpect(status().isOk());
+
+		return readJobDefinitionDto;
+	}
+
+	ReadJobExecutionWithTasksDto getExecution(final Long jobDefinitionId,
+	                                          final Long jobExecutionId) throws Exception {
+		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId))
+				.andExpect(status().isOk())
+				.andReturn();
+
+		return objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobExecutionWithTasksDto.class);
+	}
+
+	long countTasksWithStatus(final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto,
+	                          final TaskStatus status) {
+		return readJobExecutionWithTasksDto.getTasks().stream()
+				.map(ReadTaskExecutionDto::getStatus)
+				.filter(taskStatus -> taskStatus == status)
+				.count();
 	}
 
 	@TestTemplate
@@ -158,6 +218,26 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 	}
 
 	@TestTemplate
+	void shouldStopPausedTasksWhenStoppingPausedExecution() throws Exception {
+		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
+				.andExpect(status().isNoContent());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("PAUSED")));
+
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/stop"))
+				.andExpect(status().isNoContent());
+
+		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertEquals(readJobExecutionWithTasksDto.getTasks().size(), countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.STOPPED));
+	}
+
+	@TestTemplate
 	void shouldGet404ForStopOfNonExistingJob() throws Exception {
 		mvc.perform(post("/jobs/123456789/executions/321/stop"))
 				.andExpect(status().isNotFound());
@@ -179,11 +259,55 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 	}
 
 	@TestTemplate
+	void shouldPauseAllTasksWhenPausingRightAfterStart() throws Exception {
+		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		// The run claims its first task only after several seconds, so none has run yet.
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
+				.andExpect(status().isNoContent());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("PAUSED")));
+
+		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertEquals(readJobExecutionWithTasksDto.getTasks().size(), countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED));
+	}
+
+	@TestTemplate
+	void shouldPauseRemainingTasksWhenPausingDuringDispatch() throws Exception {
+		when(scrapingService.scrape(any(), any())).thenReturn(Instancio.create(ScrapingResult.class));
+		final ReadJobDefinitionDto readJobDefinitionDto = createFastJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.until(() -> countTasksWithStatus(getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId()), TaskStatus.COMPLETED) > 0);
+
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
+				.andExpect(status().isNoContent());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("PAUSED")));
+
+		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertTrue(countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED) > 0);
+		assertEquals(
+				NUMBER_OF_TASKS_OF_FAST_JOB,
+				countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.COMPLETED) + countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED)
+		);
+	}
+
+	@TestTemplate
 	void shouldGet409ForResumeWhilePausing() throws Exception {
 		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
 		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
 
-		// Once ACTIVE, the run waits several seconds for the rate limiter before it polls the queue again, so it stays
+		// Once ACTIVE, the run waits several seconds for the rate limiter before it claims a task again, so it stays
 		// PAUSING for that long after the pause
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
@@ -254,6 +378,50 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 
 		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
 				.andExpect(jsonPath("$.status").value("ACTIVE"));
+	}
+
+	@TestTemplate
+	void shouldCompleteResumedExecutionWithoutRunningAnyTaskTwice() throws Exception {
+		when(scrapingService.scrape(any(), any())).thenReturn(Instancio.create(ScrapingResult.class));
+		final ReadJobDefinitionDto readJobDefinitionDto = createFastJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.until(() -> countTasksWithStatus(getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId()), TaskStatus.COMPLETED) > 0);
+
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
+				.andExpect(status().isNoContent());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(15))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("PAUSED")));
+
+		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/resume"))
+				.andExpect(status().isNoContent());
+
+		Awaitility.await()
+				.atMost(Duration.ofSeconds(30))
+				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
+						.andExpect(jsonPath("$.status").value("COMPLETED")));
+
+		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertEquals(NUMBER_OF_TASKS_OF_FAST_JOB, countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.COMPLETED));
+
+		// Startup recovery may also run executions left in the database by other tests, so only this job's urls count.
+		final List<String> taskUrls = readJobExecutionWithTasksDto.getTasks().stream()
+				.map(readTaskExecutionDto -> readTaskExecutionDto.getUrl().toExternalForm())
+				.sorted()
+				.toList();
+		final ArgumentCaptor<URL> urlArgumentCaptor = ArgumentCaptor.forClass(URL.class);
+		verify(scrapingService, atLeast(NUMBER_OF_TASKS_OF_FAST_JOB)).scrape(urlArgumentCaptor.capture(), any());
+		final List<String> scrapedTaskUrls = urlArgumentCaptor.getAllValues().stream()
+				.map(URL::toExternalForm)
+				.filter(taskUrls::contains)
+				.sorted()
+				.toList();
+		assertEquals(taskUrls, scrapedTaskUrls);
 	}
 
 	@TestTemplate
