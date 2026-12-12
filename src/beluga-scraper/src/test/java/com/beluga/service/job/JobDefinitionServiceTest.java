@@ -1,6 +1,7 @@
 package com.beluga.service.job;
 
 import com.beluga.execution.model.task.TaskDefinition;
+import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.job_definition.JobStatus;
@@ -35,7 +36,9 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class JobDefinitionServiceTest {
-	
+
+	@Mock
+	private ContextLogger logger;
 	@Mock
 	private JobDefinitionRepository repository;
 	@Mock
@@ -205,39 +208,31 @@ class JobDefinitionServiceTest {
 		final JobDefinition jobDefinition = mock();
 		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 		
-		final JobExecution jobExecution = Instancio.of(JobExecution.class)
-				.set(field(JobExecution::getStatus), ACTIVE)
-				.create();
+		final JobExecution jobExecution = mock();
+		when(jobExecution.isActive()).thenReturn(true);
 		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
 		
 		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
 
-		assertEquals(COMPLETED, jobExecution.getStatus());
+		verify(jobExecution).transitionTo(COMPLETED);
 		verify(repository).save(jobDefinition);
 	}
 	
-	@ParameterizedTest
-	@EnumSource(
-			value = JobStatus.class,
-			names = {
-					"ACTIVE"
-			},
-			mode = EXCLUDE
-	)
-	void shouldNotCompleteJobExecutionThatIsNotActive(final JobStatus status) {
+	@Test
+	void shouldNotCompleteJobExecutionThatIsNotActive() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
 		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 		
-		final JobExecution jobExecution = Instancio.of(JobExecution.class)
-				.set(field(JobExecution::getStatus), status)
-				.create();
+		final JobExecution jobExecution = mock();
+		when(jobExecution.isActive()).thenReturn(false);
+
 		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
-		
+
 		jobDefinitionService.completeJobExecution(jobDefinitionId, jobExecution.getId());
 
-		assertEquals(status, jobExecution.getStatus());
-		verify(repository, never()).save(any());
+		verify(jobExecution, never()).transitionTo(COMPLETED);
+		verify(repository, never()). save(any());
 	}
 	
 	@Test
