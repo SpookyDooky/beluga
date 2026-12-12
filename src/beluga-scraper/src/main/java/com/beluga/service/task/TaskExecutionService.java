@@ -1,5 +1,6 @@
 package com.beluga.service.task;
 
+import com.beluga.execution.model.task.ClaimedTask;
 import com.beluga.execution.model.task.TaskDefinition;
 import com.beluga.execution.model.task.TaskExecution;
 import com.beluga.execution.model.task.TaskStatus;
@@ -8,6 +9,7 @@ import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.result.ResultFile;
 import com.beluga.persistence.repository.TaskExecutionRepository;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -143,22 +145,22 @@ public class TaskExecutionService {
     /**
      * Claims the next PLANNED {@link TaskExecution} of a {@link JobExecution}, in id order, by setting it to ACTIVE.
      * <p>
-     * The row is locked while it is claimed. A pause or stop that changes the planned tasks at the same time therefore
-     * either runs after the claim, and leaves the claimed task alone, or before it, and the claim finds no planned task.
+     * The row is locked while it is claimed, and rows locked by another transaction are skipped. A pause or stop that
+     * changes the planned tasks at the same time therefore either reaches the claimed row after the claim, and leaves
+     * the now ACTIVE task alone, or locks it first, and the claim skips it.
      *
      * @param jobExecutionId the id of the {@link JobExecution}.
-     * @return the claimed {@link TaskExecution}, empty if the {@link JobExecution} has no PLANNED tasks left.
+     * @return the claimed task, empty if the {@link JobExecution} has no unlocked PLANNED tasks left.
      */
     @Transactional
-    public Optional<TaskExecution> claimNextPlannedTask(final Long jobExecutionId) {
-        final Optional<TaskExecution> taskExecutionOptional = taskExecutionRepository.findFirstByJobExecutionIdAndStatusOrderByIdAsc(jobExecutionId, PLANNED);
-
-        taskExecutionOptional.ifPresent(taskExecution -> {
-            taskExecution.setStatus(ACTIVE);
-            taskExecutionRepository.save(taskExecution);
-        });
-
-        return taskExecutionOptional;
+    public Optional<ClaimedTask> claimNextPlannedTask(final Long jobExecutionId) {
+        return taskExecutionRepository.findIdsToClaim(jobExecutionId, PLANNED, Limit.of(1))
+                .stream()
+                .findFirst()
+                .map(id -> {
+                    taskExecutionRepository.updateStatusById(id, ACTIVE);
+                    return taskExecutionRepository.findClaimedTaskById(id);
+                });
     }
 
     /**
@@ -168,13 +170,12 @@ public class TaskExecutionService {
      * @param jobExecutionId  the id of the {@link JobExecution}.
      * @param currentStatuses the statuses of the {@link TaskExecution}'s to change.
      * @param status          the new status.
-     * @return the number of {@link TaskExecution}'s changed.
      */
     @Transactional(propagation = MANDATORY)
-    public int setStatusByJobExecutionId(final Long jobExecutionId,
-                                         final Collection<TaskStatus> currentStatuses,
-                                         final TaskStatus status) {
-        return taskExecutionRepository.updateStatusByJobExecutionIdAndStatusIn(jobExecutionId, currentStatuses, status);
+    public void setStatusByJobExecutionId(final Long jobExecutionId,
+                                          final Collection<TaskStatus> currentStatuses,
+                                          final TaskStatus status) {
+        taskExecutionRepository.updateStatusByJobExecutionIdAndStatusIn(jobExecutionId, currentStatuses, status);
     }
 
     /**

@@ -1,9 +1,9 @@
 package com.beluga.mapper.task;
 
 import com.beluga.execution.model.job.Job;
+import com.beluga.execution.model.task.ClaimedTask;
 import com.beluga.execution.model.task.Task;
 import com.beluga.execution.model.task.TaskDefinition;
-import com.beluga.execution.model.task.TaskExecution;
 import com.beluga.mapper.task.configuration.ScrapingConfigurationMapper;
 import com.beluga.model.job_definition.JobDefinition;
 import org.mapstruct.Mapper;
@@ -27,11 +27,11 @@ public interface TaskMapper {
 	Task map(JobDefinition jobDefinition, TaskDefinition taskDefinition);
 
 	/**
-	 * Builds the {@link Task} for a claimed {@link TaskExecution}, using the scraping configuration of the run's {@link Job}.
+	 * Builds the {@link Task} for a {@link ClaimedTask}, using the scraping configuration of the run's {@link Job}.
 	 */
-	@Mapping(target = "id", source = "taskExecution.id")
-	@Mapping(target = "url", source = "taskExecution.taskDefinition.url")
+	@Mapping(target = "id", source = "claimedTask.id")
+	@Mapping(target = "url", source = "claimedTask.url")
 	@Mapping(target = "scrapingConfiguration", source = "job.scrapingConfiguration")
 	@Mapping(target = "job", source = "job")
-	Task map(Job job, TaskExecution taskExecution);
+	Task map(Job job, ClaimedTask claimedTask);
 }
