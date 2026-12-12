@@ -22,4 +22,10 @@ class JitterRateLimiterTest {
 			assertTrue(totalTime <= 2000);
 		}
 	}
+
+	@Test
+	void shouldAcquire() {
+		final JitterRateLimiter jitterRateLimiter = new JitterRateLimiter(1500.0);
+		jitterRateLimiter.acquire();
+	}
 }
