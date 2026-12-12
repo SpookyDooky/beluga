@@ -16,9 +16,7 @@ import java.util.*;
 
 import static com.beluga.logging.ContextKeys.JOB_EXECUTION_ID;
 import static com.beluga.logging.ContextKeys.JOB_ID;
-import static com.beluga.model.job_definition.JobStatus.ACTIVE;
-import static com.beluga.model.job_definition.JobStatus.COMPLETED;
-import static com.beluga.model.job_definition.JobStatus.PAUSED;
+import static com.beluga.model.job_definition.JobStatus.*;
 import static org.springframework.transaction.annotation.Propagation.MANDATORY;
 
 @Service

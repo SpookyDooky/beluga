@@ -79,6 +79,7 @@ public class JobExecutorService {
      * @throws IllegalStateException in case the {@link Job} has not been registered with {@link #enqueue(Job)}.
      */
     @Async
+    @SuppressWarnings("PMD.ConfusingTernary")
     public void execute(final Job job) {
         if (!jobIdJobMap.containsKey(job.getId())) {
             throw new IllegalStateException("Job " + job.getId() + " has to be enqueued before it can be executed.");
@@ -173,12 +174,10 @@ public class JobExecutorService {
      */
     public void stop(final Long jobId) {
         markAsInterrupted(jobId);
-        jobTaskQueue.clearTasks(jobId)
-                .ifPresent(remainingTasks -> remainingTasks
-                        .stream()
-                        .map(Task::getId)
-                        .forEach(taskId -> taskExecutionService.setStatusById(taskId, STOPPED))
-                );
+        jobTaskQueue.clearTasks(jobId).ifPresent(remainingTasks -> remainingTasks.stream()
+                .map(Task::getId)
+                .forEach(taskId -> taskExecutionService.setStatusById(taskId, STOPPED))
+        );
     }
 
     /**
@@ -188,12 +187,11 @@ public class JobExecutorService {
      */
     public void pause(final Long jobId) {
         markAsInterrupted(jobId);
-        jobTaskQueue.clearTasks(jobId)
-                .ifPresent(remainingTasks -> remainingTasks
-                        .stream()
-                        .map(Task::getId)
-                        .forEach(taskId -> taskExecutionService.setStatusById(taskId, PAUSED))
-                );
+        jobTaskQueue.clearTasks(jobId).ifPresent(remainingTasks -> remainingTasks
+                .stream()
+                .map(Task::getId)
+                .forEach(taskId -> taskExecutionService.setStatusById(taskId, PAUSED))
+        );
     }
 
     /**

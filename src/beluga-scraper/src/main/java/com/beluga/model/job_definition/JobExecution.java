@@ -11,12 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static com.beluga.model.job_definition.JobStatus.ACTIVE;
-import static com.beluga.model.job_definition.JobStatus.COMPLETED;
-import static com.beluga.model.job_definition.JobStatus.PAUSED;
-import static com.beluga.model.job_definition.JobStatus.PAUSING;
-import static com.beluga.model.job_definition.JobStatus.PLANNED;
-import static com.beluga.model.job_definition.JobStatus.STOPPED;
+import static com.beluga.model.job_definition.JobStatus.*;
 import static jakarta.persistence.CascadeType.ALL;
 import static jakarta.persistence.EnumType.STRING;
 import static jakarta.persistence.GenerationType.IDENTITY;
