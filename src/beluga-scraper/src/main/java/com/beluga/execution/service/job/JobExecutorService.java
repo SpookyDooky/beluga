@@ -17,6 +17,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -54,15 +55,40 @@ public class JobExecutorService {
 		this.taskExecutionService = taskExecutionService;
 	}
 
-	@Async
-	public void execute(final Job job) {
-		logger.info("Executing job");
-		
+	/**
+	 * Registers a {@link Job} and places all its tasks in the {@link JobTaskQueue}, without running it yet.
+	 * <p>
+	 * Call this inside the transaction that starts or resumes the {@link Job}, so a pause or stop that comes in afterwards
+	 * always finds its tasks and can interrupt it, even before {@link #execute(Job)} runs.
+	 *
+	 * @param job the {@link Job} to register.
+	 */
+	public void enqueue(final Job job) {
 		job.getTasks().forEach(jobTaskQueue::offerTask);
 		job.getTasks().clear();
 
 		jobIdJobMap.put(job.getId(), job);
 		jobActiveTasks.put(job.getId(), new AtomicInteger(0));
+	}
+
+	/**
+	 * Runs a {@link Job} that has been registered with {@link #enqueue(Job)}.
+	 * When the {@link Job} was paused or stopped between {@link #enqueue(Job)} and this method running, it is not ran.
+	 *
+	 * @param job the {@link Job} to run.
+	 * @throws IllegalStateException in case the {@link Job} has not been registered with {@link #enqueue(Job)}.
+	 */
+	@Async
+	public void execute(final Job job) {
+		if (!jobIdJobMap.containsKey(job.getId())) {
+			throw new IllegalStateException("Job " + job.getId() + " has to be enqueued before it can be executed.");
+		} else if (interruptedJobs.contains(job.getId())) {
+			logger.info("Not executing job, it was interrupted before it started.");
+			removeJob(job.getId());
+			return;
+		}
+
+		logger.info("Executing job");
 
 		eventPublisher.publishEvent(new JobStartedEvent(job.getJobDefinitionId(), job.getId()));
 
@@ -102,9 +128,24 @@ public class JobExecutorService {
 			));
 		}
 
+		removeJob(jobId);
+	}
+
+	private void removeJob(final Long jobId) {
 		interruptedJobs.remove(jobId);
 		jobIdJobMap.remove(jobId);
 		jobActiveTasks.remove(jobId);
+	}
+
+	/**
+	 * Removes a {@link Job} that has been registered with {@link #enqueue(Job)} but will never be executed, for example
+	 * because the transaction that registered it was rolled back. The statuses of its tasks are not changed.
+	 *
+	 * @param jobId the id of the {@link Job}.
+	 */
+	public void discard(final Long jobId) {
+		jobTaskQueue.clearTasks(jobId);
+		removeJob(jobId);
 	}
 
 	@Async
@@ -160,8 +201,10 @@ public class JobExecutorService {
 	}
 
 	/**
-	 * Only marks a {@link Job} that is still running, as otherwise no run would clear the mark and the next run of this
-	 * {@link Job} would not report that it finished.
+	 * Only marks a {@link Job} that has been registered, meaning it has been enqueued and has not finished yet, as otherwise no
+	 * run would clear the mark and the next run of this {@link Job} would not report that it finished.
+	 * <br><br>
+	 * A mark set between {@link #enqueue(Job)} and {@link #execute(Job)} makes {@link #execute(Job)} skip the run.
 	 */
 	private void markAsInterrupted(final Long jobId) {
 		if (jobIdJobMap.containsKey(jobId)) {
