@@ -60,327 +60,351 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
 
-	@Autowired
-	private MockMvc mvc;
-	@Autowired
-	private ObjectMapper objectMapper;
-	@Autowired
-	private TransactionTemplate transactionTemplate;
-	@Autowired
-	private BelugaScraperProperties belugaScraperProperties;
-	@Autowired
-	private TaskExecutionService taskExecutionService;
-	@Autowired
-	private TaskExecutionRepository taskExecutionRepository;
-	@Autowired
-	private JobDefinitionService jobDefinitionService;
-	@Autowired
-	private TaskDefinitionRepository taskDefinitionRepository;
-	@Autowired
-	private JobExecutionRepository jobExecutionRepository;
-	@Autowired
-	private JobDefinitionRepository jobDefinitionRepository;
+    @Autowired
+    private MockMvc mvc;
+    @Autowired
+    private ObjectMapper objectMapper;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+    @Autowired
+    private BelugaScraperProperties belugaScraperProperties;
+    @Autowired
+    private TaskExecutionService taskExecutionService;
+    @Autowired
+    private TaskExecutionRepository taskExecutionRepository;
+    @Autowired
+    private JobDefinitionService jobDefinitionService;
+    @Autowired
+    private TaskDefinitionRepository taskDefinitionRepository;
+    @Autowired
+    private JobExecutionRepository jobExecutionRepository;
+    @Autowired
+    private JobDefinitionRepository jobDefinitionRepository;
 
-	@TestTemplate
-	void shouldCreatePlannedTasksForActiveTaskDefinitionsOnly() throws Exception {
-		final URL firstUrl = URI.create("https://some.host.com/1").toURL();
-		final URL secondUrl = URI.create("https://some.host.com/2").toURL();
-		final URL removedUrl = URI.create("https://some.host.com/3").toURL();
-		final Long jobDefinitionId = createJobWithTasks(List.of(firstUrl, secondUrl, removedUrl));
-		removeTasks(jobDefinitionId, List.of(removedUrl));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
+    @TestTemplate
+    void shouldCreatePlannedTasksForActiveTaskDefinitionsOnly() throws Exception {
+        final URL firstUrl = URI.create("https://some.host.com/1").toURL();
+        final URL secondUrl = URI.create("https://some.host.com/2").toURL();
+        final URL removedUrl = URI.create("https://some.host.com/3").toURL();
+        final Long jobDefinitionId = createJobWithTasks(List.of(firstUrl, secondUrl, removedUrl));
 
-		final Integer created = transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        removeTasks(jobDefinitionId, List.of(removedUrl));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
 
-		final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
-		assertEquals(2, created);
-		assertEquals(2, taskExecutions.size());
-		assertTrue(taskExecutions.stream().allMatch(taskExecution -> taskExecution.getStatus() == PLANNED));
-		assertEquals(
-				List.of(firstUrl.toString(), secondUrl.toString()),
-				taskExecutions.stream().map(taskExecution -> taskExecution.getTaskDefinition().getUrl().toString()).sorted().toList()
-		);
-	}
+        final Integer created = transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
 
-	@TestTemplate
-	void shouldClaimPlannedTasksInIdOrder() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(
-				URI.create("https://some.host.com/1").toURL(),
-				URI.create("https://some.host.com/2").toURL(),
-				URI.create("https://some.host.com/3").toURL()
-		));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
+        final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
+        assertEquals(2, created);
+        assertEquals(2, taskExecutions.size());
+        assertTrue(taskExecutions.stream().allMatch(taskExecution -> taskExecution.getStatus() == PLANNED));
+        assertEquals(
+                List.of(firstUrl.toString(), secondUrl.toString()),
+                taskExecutions.stream().map(taskExecution -> taskExecution.getTaskDefinition().getUrl().toString()).sorted().toList()
+        );
+    }
 
-		final ClaimedTask first = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
-		final ClaimedTask second = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
-		final ClaimedTask third = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+    @TestTemplate
+    void shouldClaimPlannedTasksInIdOrder() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(
+                URI.create("https://some.host.com/1").toURL(),
+                URI.create("https://some.host.com/2").toURL(),
+                URI.create("https://some.host.com/3").toURL()
+        ));
 
-		assertEquals(taskExecutions.get(0).getId(), first.id());
-		assertEquals(taskExecutions.get(1).getId(), second.id());
-		assertEquals(taskExecutions.get(2).getId(), third.id());
-		assertEquals(taskExecutions.get(0).getTaskDefinition().getUrl().toString(), first.url().toString());
-	}
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
 
-	@TestTemplate
-	void shouldPersistActiveStatusOfClaimedTask() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
-		final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+        final ClaimedTask first = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+        final ClaimedTask second = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+        final ClaimedTask third = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
 
-		assertEquals(ACTIVE, taskExecutionRepository.findById(claimed.id()).orElseThrow().getStatus());
-	}
+        assertEquals(taskExecutions.get(0).getId(), first.id());
+        assertEquals(taskExecutions.get(1).getId(), second.id());
+        assertEquals(taskExecutions.get(2).getId(), third.id());
+        assertEquals(taskExecutions.get(0).getTaskDefinition().getUrl().toString(), first.url().toString());
+    }
 
-	@TestTemplate
-	void shouldNotClaimTaskWhenNoPlannedTaskIsLeft() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+    @TestTemplate
+    void shouldPersistActiveStatusOfClaimedTask() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(
+                URI.create("https://some.host.com/1").toURL()
+        ));
 
-		final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
 
-		assertTrue(claimed.isEmpty());
-	}
+        final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
 
-	@TestTemplate
-	void shouldSkipTasksThatAreNotPlannedWhenClaiming() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(
-				URI.create("https://some.host.com/1").toURL(),
-				URI.create("https://some.host.com/2").toURL()
-		));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
-		taskExecutionService.setStatusById(taskExecutions.get(0).getId(), COMPLETED);
+        assertEquals(
+                ACTIVE,
+                taskExecutionRepository.findById(claimed.id())
+                        .orElseThrow()
+                        .getStatus()
+        );
+    }
 
-		final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+    @TestTemplate
+    void shouldNotClaimTaskWhenNoPlannedTaskIsLeft() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(
+                URI.create("https://some.host.com/1").toURL()
+        ));
 
-		assertEquals(taskExecutions.get(1).getId(), claimed.id());
-	}
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
 
-	@TestTemplate
-	void shouldOnlyClaimTasksOfTheJobExecution() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		final Long otherJobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
+        // Claim first task
+        taskExecutionService.claimNextPlannedTask(jobExecutionId)
+                .orElseThrow();
 
-		final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
 
-		assertTrue(claimed.isEmpty());
-		assertEquals(PLANNED, findTaskExecutions(otherJobExecutionId).getFirst().getStatus());
-	}
+        assertTrue(claimed.isEmpty());
+    }
 
-	/**
-	 * A claim must skip the row another claim holds locked and take the next planned task, instead of waiting for the
-	 * lock. Only PostgreSQL has row locks: SQLite runs every transaction one at a time on a single connection.
-	 */
-	@TestTemplate
-	void shouldClaimNextTaskWhileAnotherClaimHoldsItsLock() throws Exception {
-		assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
-		final Long jobDefinitionId = createJobWithTasks(List.of(
-				URI.create("https://some.host.com/1").toURL(),
-				URI.create("https://some.host.com/2").toURL()
-		));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
+    @TestTemplate
+    void shouldSkipTasksThatAreNotPlannedWhenClaiming() throws Exception {
+        // Create job with planned tasks
+        final Long jobDefinitionId = createJobWithTasks(List.of(
+                URI.create("https://some.host.com/1").toURL(),
+                URI.create("https://some.host.com/2").toURL()
+        ));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
 
-		final CountDownLatch locked = new CountDownLatch(1);
-		final CountDownLatch release = new CountDownLatch(1);
-		final CompletableFuture<ClaimedTask> firstClaim = CompletableFuture.supplyAsync(() -> transactionTemplate.execute(status -> {
-			final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
-			locked.countDown();
-			awaitRelease(release);
-			return claimed;
-		}));
-		assertTrue(locked.await(10, TimeUnit.SECONDS));
+        // Set one task to COMPLETED
+        final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
+        taskExecutionService.setStatusById(taskExecutions.get(0).getId(), COMPLETED);
 
-		final CompletableFuture<Optional<ClaimedTask>> secondClaim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
-		final Optional<ClaimedTask> secondClaimed;
-		try {
-			secondClaimed = secondClaim.get(5, TimeUnit.SECONDS);
-		} finally {
-			release.countDown();
-		}
+        final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
 
-		assertEquals(taskExecutions.get(0).getId(), firstClaim.get(10, TimeUnit.SECONDS).id());
-		assertEquals(taskExecutions.get(1).getId(), secondClaimed.orElseThrow().id());
-	}
+        assertEquals(taskExecutions.get(1).getId(), claimed.id());
+    }
 
-	/**
-	 * A claim must lock only the task execution: an API call that holds the lock on the job definition must not make
-	 * the claim skip the task. Only PostgreSQL has row locks.
-	 */
-	@TestTemplate
-	void shouldClaimTaskWhileJobDefinitionIsLocked() throws Exception {
-		assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
-		final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
+    @TestTemplate
+    void shouldOnlyClaimTasksOfTheJobExecution() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        final Long otherJobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
 
-		final CountDownLatch locked = new CountDownLatch(1);
-		final CountDownLatch release = new CountDownLatch(1);
-		final CompletableFuture<Void> definitionLock = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(status -> {
-			jobDefinitionService.getByIdForUpdate(jobDefinitionId);
-			locked.countDown();
-			awaitRelease(release);
-		}));
-		assertTrue(locked.await(10, TimeUnit.SECONDS));
+        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
 
-		final CompletableFuture<Optional<ClaimedTask>> claim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
-		final Optional<ClaimedTask> claimed;
-		try {
-			claimed = claim.get(5, TimeUnit.SECONDS);
-		} finally {
-			release.countDown();
-		}
-		definitionLock.get(10, TimeUnit.SECONDS);
+        assertTrue(claimed.isEmpty());
+        assertEquals(PLANNED, findTaskExecutions(otherJobExecutionId).getFirst().getStatus());
+    }
 
-		assertEquals(taskExecutions.getFirst().getId(), claimed.orElseThrow().id());
-	}
+    /**
+     * A claim must skip the row another claim holds locked and take the next planned task, instead of waiting for the
+     * lock. Only PostgreSQL has row locks: SQLite runs every transaction one at a time on a single connection.
+     */
+    @TestTemplate
+    void shouldClaimNextTaskWhileAnotherClaimHoldsItsLock() throws Exception {
+        // Only run this test for PostgreSQL
+        assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
 
-	/**
-	 * A claim must lock only the task execution: a transaction that holds a write lock on the task's definition, such
-	 * as an update of the job's tasks, must not make the claim skip the task. Only PostgreSQL has row locks.
-	 */
-	@TestTemplate
-	void shouldClaimTaskWhileTaskDefinitionIsLocked() throws Exception {
-		assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
-		final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
+        final Long jobDefinitionId = createJobWithTasks(List.of(
+                URI.create("https://some.host.com/1").toURL(),
+                URI.create("https://some.host.com/2").toURL()
+        ));
 
-		final CountDownLatch locked = new CountDownLatch(1);
-		final CountDownLatch release = new CountDownLatch(1);
-		final CompletableFuture<Void> taskDefinitionLock = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(status -> {
-			taskDefinitionRepository.setActiveFalseByJobDefinitionIdAndUrlNotInUrls(jobDefinitionId, Set.of("https://some.other.host.com"));
-			locked.countDown();
-			awaitRelease(release);
-		}));
-		assertTrue(locked.await(10, TimeUnit.SECONDS));
+        // Create planned tasks
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
-		final CompletableFuture<Optional<ClaimedTask>> claim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
-		final Optional<ClaimedTask> claimed;
-		try {
-			claimed = claim.get(5, TimeUnit.SECONDS);
-		} finally {
-			release.countDown();
-		}
-		taskDefinitionLock.get(10, TimeUnit.SECONDS);
+        final CountDownLatch locked = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CompletableFuture<ClaimedTask> firstClaim = CompletableFuture.supplyAsync(() -> transactionTemplate.execute(status -> {
+            final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+            locked.countDown();
+            awaitRelease(release);
+            return claimed;
+        }));
+        assertTrue(locked.await(10, TimeUnit.SECONDS));
 
-		assertEquals(taskExecutions.getFirst().getId(), claimed.orElseThrow().id());
-	}
+        final CompletableFuture<Optional<ClaimedTask>> secondClaim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
+        final Optional<ClaimedTask> secondClaimed;
+        try {
+            secondClaimed = secondClaim.get(5, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+        }
 
-	@TestTemplate
-	void shouldSetStatusOfMatchingTasksOfTheJobExecutionOnly() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(
-				URI.create("https://some.host.com/1").toURL(),
-				URI.create("https://some.host.com/2").toURL(),
-				URI.create("https://some.host.com/3").toURL()
-		));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		final Long otherJobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
-		final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
-		taskExecutionService.setStatusById(taskExecutions.get(0).getId(), ACTIVE);
-		taskExecutionService.setStatusById(taskExecutions.get(1).getId(), COMPLETED);
+        assertEquals(taskExecutions.get(0).getId(), firstClaim.get(10, TimeUnit.SECONDS).id());
+        assertEquals(taskExecutions.get(1).getId(), secondClaimed.orElseThrow().id());
+    }
 
-		transactionTemplate.executeWithoutResult(status -> taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(PLANNED), PAUSED));
+    /**
+     * A claim must lock only the task execution: an API call that holds the lock on the job definition must not make
+     * the claim skip the task. Only PostgreSQL has row locks.
+     */
+    @TestTemplate
+    void shouldClaimTaskWhileJobDefinitionIsLocked() throws Exception {
+        assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
+        final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
-		assertEquals(List.of(ACTIVE, COMPLETED, PAUSED), findTaskStatuses(jobExecutionId));
-		assertEquals(List.of(PLANNED, PLANNED, PLANNED), findTaskStatuses(otherJobExecutionId));
-	}
+        final CountDownLatch locked = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CompletableFuture<Void> definitionLock = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(status -> {
+            jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+            locked.countDown();
+            awaitRelease(release);
+        }));
+        assertTrue(locked.await(10, TimeUnit.SECONDS));
 
-	@TestTemplate
-	void shouldHaveTasksWithStatus() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        final CompletableFuture<Optional<ClaimedTask>> claim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
+        final Optional<ClaimedTask> claimed;
+        try {
+            claimed = claim.get(5, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+        }
+        definitionLock.get(10, TimeUnit.SECONDS);
 
-		assertTrue(taskExecutionService.hasTasksWithStatus(jobExecutionId, List.of(PLANNED, PAUSED)));
-	}
+        assertEquals(taskExecutions.getFirst().getId(), claimed.orElseThrow().id());
+    }
 
-	@TestTemplate
-	void shouldNotHaveTasksWithStatus() throws Exception {
-		final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
-		final Long jobExecutionId = createJobExecution(jobDefinitionId);
-		final Long otherJobExecutionId = createJobExecution(jobDefinitionId);
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-		transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
+    /**
+     * A claim must lock only the task execution: a transaction that holds a write lock on the task's definition, such
+     * as an update of the job's tasks, must not make the claim skip the task. Only PostgreSQL has row locks.
+     */
+    @TestTemplate
+    void shouldClaimTaskWhileTaskDefinitionIsLocked() throws Exception {
+        assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
+        final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
-		assertFalse(taskExecutionService.hasTasksWithStatus(jobExecutionId, List.of(ACTIVE, PAUSED)));
-	}
+        final CountDownLatch locked = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CompletableFuture<Void> taskDefinitionLock = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(status -> {
+            taskDefinitionRepository.setActiveFalseByJobDefinitionIdAndUrlNotInUrls(jobDefinitionId, Set.of("https://some.other.host.com"));
+            locked.countDown();
+            awaitRelease(release);
+        }));
+        assertTrue(locked.await(10, TimeUnit.SECONDS));
 
-	private void awaitRelease(final CountDownLatch release) {
-		try {
-			assertTrue(release.await(10, TimeUnit.SECONDS));
-		} catch (final InterruptedException exception) {
-			Thread.currentThread().interrupt();
-			throw new IllegalStateException(exception);
-		}
-	}
+        final CompletableFuture<Optional<ClaimedTask>> claim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
+        final Optional<ClaimedTask> claimed;
+        try {
+            claimed = claim.get(5, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+        }
+        taskDefinitionLock.get(10, TimeUnit.SECONDS);
 
-	private Long createJobWithTasks(final List<URL> urls) throws Exception {
-		final WriteJobDefinitionDto writeJobDefinitionDto = Instancio.create(WriteJobDefinitionDto.class);
-		final MvcResult result = mvc.perform(post("/jobs")
-				.content(objectMapper.writeValueAsString(writeJobDefinitionDto))
-				.contentType(APPLICATION_JSON)
-		).andExpect(status().isOk()).andReturn();
-		final ReadJobDefinitionDto jobDefinition = objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobDefinitionDto.class);
+        assertEquals(taskExecutions.getFirst().getId(), claimed.orElseThrow().id());
+    }
 
-		final UpdateTaskDto updateTaskDto = Instancio.of(UpdateTaskDto.class)
-				.set(field(UpdateTaskDto::getUrls), urls)
-				.create();
-		mvc.perform(put("/jobs/" + jobDefinition.getId() + "/tasks")
-				.content(objectMapper.writeValueAsString(updateTaskDto))
-				.contentType(APPLICATION_JSON)
-		).andExpect(status().isOk());
+    @TestTemplate
+    void shouldSetStatusOfMatchingTasksOfTheJobExecutionOnly() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(
+                URI.create("https://some.host.com/1").toURL(),
+                URI.create("https://some.host.com/2").toURL(),
+                URI.create("https://some.host.com/3").toURL()
+        ));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        final Long otherJobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
+        final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
+        taskExecutionService.setStatusById(taskExecutions.get(0).getId(), ACTIVE);
+        taskExecutionService.setStatusById(taskExecutions.get(1).getId(), COMPLETED);
 
-		return jobDefinition.getId();
-	}
+        transactionTemplate.executeWithoutResult(status -> taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(PLANNED), PAUSED));
 
-	private void removeTasks(final Long jobDefinitionId,
-	                         final List<URL> urls) throws Exception {
-		final PatchTaskDto patchTaskDto = Instancio.of(PatchTaskDto.class)
-				.set(field(PatchTaskDto::getAdd), List.of())
-				.set(field(PatchTaskDto::getRemove), urls)
-				.create();
-		mvc.perform(patch("/jobs/" + jobDefinitionId + "/tasks")
-				.content(objectMapper.writeValueAsString(patchTaskDto))
-				.contentType(APPLICATION_JSON)
-		).andExpect(status().isOk());
-	}
+        assertEquals(List.of(ACTIVE, COMPLETED, PAUSED), findTaskStatuses(jobExecutionId));
+        assertEquals(List.of(PLANNED, PLANNED, PLANNED), findTaskStatuses(otherJobExecutionId));
+    }
 
-	private Long createJobExecution(final Long jobDefinitionId) {
-		final JobDefinition jobDefinition = jobDefinitionRepository.findById(jobDefinitionId).orElseThrow();
-		final JobExecution jobExecution = Instancio.of(JobExecution.class)
-				.ignore(field(JobExecution::getId))
-				.set(field(JobExecution::getTasks), new ArrayList<>())
-				.set(field(JobExecution::getStatus), STOPPED)
-				.set(field(JobExecution::getJobDefinition), jobDefinition)
-				.create();
+    @TestTemplate
+    void shouldHaveTasksWithStatus() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
 
-		return jobExecutionRepository.save(jobExecution).getId();
-	}
+        assertTrue(taskExecutionService.hasTasksWithStatus(jobExecutionId, List.of(PLANNED, PAUSED)));
+    }
 
-	private List<TaskExecution> findTaskExecutions(final Long jobExecutionId) {
-		return taskExecutionRepository.findAll().stream()
-				.filter(taskExecution -> taskExecution.getJobExecution().getId().equals(jobExecutionId))
-				.sorted(Comparator.comparing(TaskExecution::getId))
-				.toList();
-	}
+    @TestTemplate
+    void shouldNotHaveTasksWithStatus() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        final Long otherJobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
 
-	private List<TaskStatus> findTaskStatuses(final Long jobExecutionId) {
-		return findTaskExecutions(jobExecutionId).stream()
-				.map(TaskExecution::getStatus)
-				.toList();
-	}
+        assertFalse(taskExecutionService.hasTasksWithStatus(jobExecutionId, List.of(ACTIVE, PAUSED)));
+    }
+
+    private void awaitRelease(final CountDownLatch release) {
+        try {
+            assertTrue(release.await(10, TimeUnit.SECONDS));
+        } catch (final InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    private Long createJobWithTasks(final List<URL> urls) throws Exception {
+        final WriteJobDefinitionDto writeJobDefinitionDto = Instancio.create(WriteJobDefinitionDto.class);
+        final MvcResult result = mvc.perform(post("/jobs")
+                .content(objectMapper.writeValueAsString(writeJobDefinitionDto))
+                .contentType(APPLICATION_JSON)
+        ).andExpect(status().isOk()).andReturn();
+        final ReadJobDefinitionDto jobDefinition = objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobDefinitionDto.class);
+
+        final UpdateTaskDto updateTaskDto = Instancio.of(UpdateTaskDto.class)
+                .set(field(UpdateTaskDto::getUrls), urls)
+                .create();
+        mvc.perform(put("/jobs/" + jobDefinition.getId() + "/tasks")
+                .content(objectMapper.writeValueAsString(updateTaskDto))
+                .contentType(APPLICATION_JSON)
+        ).andExpect(status().isOk());
+
+        return jobDefinition.getId();
+    }
+
+    private void removeTasks(final Long jobDefinitionId,
+                             final List<URL> urls) throws Exception {
+        final PatchTaskDto patchTaskDto = Instancio.of(PatchTaskDto.class)
+                .set(field(PatchTaskDto::getAdd), List.of())
+                .set(field(PatchTaskDto::getRemove), urls)
+                .create();
+        mvc.perform(patch("/jobs/" + jobDefinitionId + "/tasks")
+                .content(objectMapper.writeValueAsString(patchTaskDto))
+                .contentType(APPLICATION_JSON)
+        ).andExpect(status().isOk());
+    }
+
+    private Long createJobExecution(final Long jobDefinitionId) {
+        final JobDefinition jobDefinition = jobDefinitionRepository.findById(jobDefinitionId).orElseThrow();
+        final JobExecution jobExecution = Instancio.of(JobExecution.class)
+                .ignore(field(JobExecution::getId))
+                .set(field(JobExecution::getTasks), new ArrayList<>())
+                .set(field(JobExecution::getStatus), STOPPED)
+                .set(field(JobExecution::getJobDefinition), jobDefinition)
+                .create();
+
+        return jobExecutionRepository.save(jobExecution).getId();
+    }
+
+    private List<TaskExecution> findTaskExecutions(final Long jobExecutionId) {
+        return taskExecutionRepository.findAll().stream()
+                .filter(taskExecution -> taskExecution.getJobExecution().getId().equals(jobExecutionId))
+                .sorted(Comparator.comparing(TaskExecution::getId))
+                .toList();
+    }
+
+    private List<TaskStatus> findTaskStatuses(final Long jobExecutionId) {
+        return findTaskExecutions(jobExecutionId).stream()
+                .map(TaskExecution::getStatus)
+                .toList();
+    }
 }
