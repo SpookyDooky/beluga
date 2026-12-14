@@ -69,11 +69,8 @@ public class JobExecutorService {
 
         final JitterRateLimiter jitterRateLimiter = new JitterRateLimiter(job.getExecutionConfiguration().getTasksPerSecond());
         dispatchTasks(job, jitterRateLimiter);
-
         waitForAllTasksToFinish(job.getId());
 
-        // Removed before the run is reported as finished: that can make the execution PAUSED, after which a resume
-        // starts a new run of the same execution with its own counter.
         jobActiveTasks.remove(job.getId());
         eventPublisher.publishEvent(new JobFinishedEvent(job.getJobDefinitionId(), job.getId()));
     }

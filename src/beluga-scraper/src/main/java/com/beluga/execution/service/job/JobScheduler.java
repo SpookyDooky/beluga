@@ -57,10 +57,14 @@ public class JobScheduler {
                         ACTIVE
                 )).stream()
                 .map(jobExecution -> {
-                    taskExecutionService.setStatusByJobExecutionId(jobExecution.getId(), List.of(TaskStatus.ACTIVE), TaskStatus.PLANNED);
+                    taskExecutionService.setStatusByJobExecutionId(
+                            jobExecution.getId(),
+                            List.of(TaskStatus.ACTIVE),
+                            TaskStatus.PLANNED
+                    );
+
                     return jobService.createJob(jobExecution);
-                })
-                .toList();
+                }).toList();
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override

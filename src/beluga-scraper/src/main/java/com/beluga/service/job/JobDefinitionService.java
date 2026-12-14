@@ -73,7 +73,7 @@ public class JobDefinitionService {
      */
     @Transactional(propagation = MANDATORY)
     public JobDefinition getByIdForUpdate(final Long id) {
-        return repository.findByIdForUpdate(id)
+        return repository.findAndLockByIdForUpdate(id)
                 .orElseThrow(JobDefinitionNotFoundException::new);
     }
 

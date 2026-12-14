@@ -107,7 +107,7 @@ class JobDefinitionServiceTest {
 	void shouldGetByIdForUpdate() {
 		final Long id = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(id)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findAndLockByIdForUpdate(id)).thenReturn(Optional.of(jobDefinition));
 		
 		final JobDefinition result = jobDefinitionService.getByIdForUpdate(id);
 		
@@ -117,7 +117,7 @@ class JobDefinitionServiceTest {
 	@Test
 	void shouldThrowJobDefinitionNotFoundExceptionForGetByIdForUpdate() {
 		final Long id = 123L;
-		when(repository.findByIdForUpdate(id)).thenReturn(Optional.empty());
+		when(repository.findAndLockByIdForUpdate(id)).thenReturn(Optional.empty());
 		
 		assertThrows(JobDefinitionNotFoundException.class, () -> jobDefinitionService.getByIdForUpdate(id));
 	}
@@ -171,7 +171,7 @@ class JobDefinitionServiceTest {
 	void shouldActivatePlannedJobExecution() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findAndLockByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PLANNED)
@@ -195,7 +195,7 @@ class JobDefinitionServiceTest {
 	void shouldNotActivateJobExecutionThatIsNotPlanned(final JobStatus status) {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findAndLockByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), status)
@@ -212,7 +212,7 @@ class JobDefinitionServiceTest {
 	void shouldCompleteActiveJobExecutionWhenItsRunFinishes() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findAndLockByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), ACTIVE)
@@ -229,7 +229,7 @@ class JobDefinitionServiceTest {
 	void shouldPausePausingJobExecutionWithPausedTasksWhenItsRunFinishes() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findAndLockByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PAUSING)
@@ -247,7 +247,7 @@ class JobDefinitionServiceTest {
 	void shouldCompletePausingJobExecutionWithoutPausedTasksWhenItsRunFinishes() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findAndLockByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PAUSING)
@@ -273,7 +273,7 @@ class JobDefinitionServiceTest {
 	void shouldNotChangeJobExecutionThatIsNoLongerRunningWhenItsRunFinishes(final JobStatus status) {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(repository.findByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
+		when(repository.findAndLockByIdForUpdate(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
 
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), status)
