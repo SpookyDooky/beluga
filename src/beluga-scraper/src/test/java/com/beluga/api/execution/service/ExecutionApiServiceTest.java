@@ -13,6 +13,7 @@ import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionExcep
 import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
 import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.job.JobDefinitionService;
+import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.job.JobService;
 import com.beluga.service.task.TaskExecutionService;
 import org.instancio.Instancio;
@@ -40,6 +41,8 @@ class ExecutionApiServiceTest {
 	@Mock
 	private JobDefinitionService jobDefinitionService;
 	@Mock
+	private JobExecutionService jobExecutionService;
+	@Mock
 	private JobService jobService;
 	@Mock
 	private JobExecutorService jobExecutorService;
@@ -58,7 +61,7 @@ class ExecutionApiServiceTest {
 	void shouldStart() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		when(jobDefinition.findRunningExecution()).thenReturn(Optional.empty());
 		
 		final Job job = Instancio.create(Job.class);
@@ -87,7 +90,7 @@ class ExecutionApiServiceTest {
 	void shouldNotStartJobThatIsAlreadyRunning() {
 		final Long jobDefinitionId = 123L;
 		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
+		when(jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution runningExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), ACTIVE)
@@ -102,36 +105,33 @@ class ExecutionApiServiceTest {
 	@Test
 	void shouldPause() {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), ACTIVE)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		executionApiService.pause(jobDefinitionId, jobExecution.getId());
 		
 		assertEquals(PAUSING, jobExecution.getStatus());
-		verify(jobDefinitionService).save(jobDefinition);
+		verify(jobDefinitionService).getAndLockByIdForUpdate(jobDefinitionId);
+		verify(jobExecutionService).save(jobExecution);
 		verify(taskExecutionService).setStatusByJobExecutionId(jobExecution.getId(), List.of(TaskStatus.PLANNED), TaskStatus.PAUSED);
 	}
 	
 	@Test
 	void shouldNotPauseStoppedExecution() {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), STOPPED)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		assertThrows(InvalidJobStatusTransitionException.class, () -> executionApiService.pause(jobDefinitionId, jobExecution.getId()));
 		
 		assertEquals(STOPPED, jobExecution.getStatus());
-		verify(jobDefinitionService, never()).save(any());
+		verify(jobExecutionService, never()).save(any());
 		verifyNoInteractions(taskExecutionService);
 	}
 	
@@ -139,9 +139,7 @@ class ExecutionApiServiceTest {
 	void shouldNotPauseExecutionThatDoesNotBelongToJob() {
 		final Long jobDefinitionId = 123L;
 		final Long jobExecutionId = 321L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
-		when(jobDefinition.getExecutionById(jobExecutionId)).thenThrow(JobExecutionNotFoundException.class);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenThrow(JobExecutionNotFoundException.class);
 		
 		assertThrows(JobExecutionNotFoundException.class, () -> executionApiService.pause(jobDefinitionId, jobExecutionId));
 		
@@ -151,18 +149,17 @@ class ExecutionApiServiceTest {
 	@Test
 	void shouldStop() {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), ACTIVE)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		executionApiService.stop(jobDefinitionId, jobExecution.getId());
 		
 		assertEquals(STOPPED, jobExecution.getStatus());
-		verify(jobDefinitionService).save(jobDefinition);
+		verify(jobDefinitionService).getAndLockByIdForUpdate(jobDefinitionId);
+		verify(jobExecutionService).save(jobExecution);
 		verify(taskExecutionService).setStatusByJobExecutionId(
 				jobExecution.getId(),
 				List.of(TaskStatus.PLANNED, TaskStatus.PAUSED),
@@ -173,18 +170,16 @@ class ExecutionApiServiceTest {
 	@Test
 	void shouldNotStopCompletedExecution() {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), COMPLETED)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		assertThrows(InvalidJobStatusTransitionException.class, () -> executionApiService.stop(jobDefinitionId, jobExecution.getId()));
 		
 		assertEquals(COMPLETED, jobExecution.getStatus());
-		verify(jobDefinitionService, never()).save(any());
+		verify(jobExecutionService, never()).save(any());
 		verifyNoInteractions(taskExecutionService);
 	}
 	
@@ -192,9 +187,7 @@ class ExecutionApiServiceTest {
 	void shouldNotStopExecutionThatDoesNotBelongToJob() {
 		final Long jobDefinitionId = 123L;
 		final Long jobExecutionId = 321L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
-		when(jobDefinition.getExecutionById(jobExecutionId)).thenThrow(JobExecutionNotFoundException.class);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenThrow(JobExecutionNotFoundException.class);
 		
 		assertThrows(JobExecutionNotFoundException.class, () -> executionApiService.stop(jobDefinitionId, jobExecutionId));
 		
@@ -204,13 +197,11 @@ class ExecutionApiServiceTest {
 	@Test
 	void shouldResume() {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PAUSED)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		final Job job = Instancio.create(Job.class);
 		when(jobService.createJob(jobExecution)).thenReturn(job);
@@ -219,7 +210,8 @@ class ExecutionApiServiceTest {
 			executionApiService.resume(jobDefinitionId, jobExecution.getId());
 			
 			assertEquals(ACTIVE, jobExecution.getStatus());
-			verify(jobDefinitionService).save(jobDefinition);
+			verify(jobDefinitionService).getAndLockByIdForUpdate(jobDefinitionId);
+			verify(jobExecutionService).save(jobExecution);
 			verify(taskExecutionService).setStatusByJobExecutionId(jobExecution.getId(), List.of(TaskStatus.PAUSED), TaskStatus.PLANNED);
 			verify(jobExecutorService, never()).execute(job);
 			
@@ -241,13 +233,11 @@ class ExecutionApiServiceTest {
 	)
 	void shouldNotResumeExecutionThatIsNotPaused(final JobStatus status) {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
 		
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), status)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		assertThrows(InvalidJobStatusTransitionException.class, () -> executionApiService.resume(jobDefinitionId, jobExecution.getId()));
 		
@@ -259,9 +249,7 @@ class ExecutionApiServiceTest {
 	void shouldNotResumeExecutionThatDoesNotBelongToJob() {
 		final Long jobDefinitionId = 123L;
 		final Long jobExecutionId = 321L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getByIdForUpdate(jobDefinitionId)).thenReturn(jobDefinition);
-		when(jobDefinition.getExecutionById(jobExecutionId)).thenThrow(JobExecutionNotFoundException.class);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenThrow(JobExecutionNotFoundException.class);
 		
 		assertThrows(JobExecutionNotFoundException.class, () -> executionApiService.resume(jobDefinitionId, jobExecutionId));
 		
@@ -314,12 +302,9 @@ class ExecutionApiServiceTest {
 	@Test
 	void shouldGetExecution() {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		
 		final Long jobExecutionId = 123L;
 		final JobExecution jobExecution = mock();
-		when(jobDefinition.findExecutionById(jobExecutionId)).thenReturn(Optional.of(jobExecution));
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(jobExecution));
 		
 		final ReadJobExecutionWithTasksDto expected = mock();
 		when(readJobExecutionMapper.mapWithTasks(jobExecution)).thenReturn(expected);
@@ -333,11 +318,8 @@ class ExecutionApiServiceTest {
 	@Test
 	void shouldNotGetExecution() {
 		final Long jobDefinitionId = 123L;
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		
 		final Long jobExecutionId = 123L;
-		when(jobDefinition.findExecutionById(jobExecutionId)).thenReturn(Optional.empty());
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.empty());
 		
 		final Optional<ReadJobExecutionWithTasksDto> result = executionApiService.getExecution(jobDefinitionId, jobExecutionId);
 		

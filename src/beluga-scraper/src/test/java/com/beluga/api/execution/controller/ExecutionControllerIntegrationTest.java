@@ -511,4 +511,14 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/321"))
 				.andExpect(status().isNotFound());
 	}
+
+	@TestTemplate
+	void shouldGet404ForRetrievingExecutionOfAnotherJob() throws Exception {
+		final ReadJobDefinitionDto jobWithExecution = createJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(jobWithExecution.getId());
+		final ReadJobDefinitionDto otherJob = createJob();
+
+		mvc.perform(get("/jobs/" + otherJob.getId() + "/executions/" + readJobExecutionDto.getId()))
+				.andExpect(status().isNotFound());
+	}
 }

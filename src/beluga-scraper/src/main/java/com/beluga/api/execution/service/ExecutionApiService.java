@@ -12,6 +12,7 @@ import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionExcep
 import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
 import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.job.JobDefinitionService;
+import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.job.JobService;
 import com.beluga.service.task.TaskExecutionService;
 import org.springframework.stereotype.Service;
@@ -28,17 +29,20 @@ import static com.beluga.model.job_definition.JobStatus.*;
 public class ExecutionApiService {
 
     private final JobDefinitionService jobDefinitionService;
+    private final JobExecutionService jobExecutionService;
     private final JobService jobService;
     private final JobExecutorService jobExecutorService;
     private final TaskExecutionService taskExecutionService;
     private final ReadJobExecutionMapper readJobExecutionMapper;
 
     public ExecutionApiService(final JobDefinitionService jobDefinitionService,
+                               final JobExecutionService jobExecutionService,
                                final JobService jobService,
                                final JobExecutorService jobExecutorService,
                                final TaskExecutionService taskExecutionService,
                                final ReadJobExecutionMapper readJobExecutionMapper) {
         this.jobDefinitionService = jobDefinitionService;
+        this.jobExecutionService = jobExecutionService;
         this.jobService = jobService;
         this.jobExecutorService = jobExecutorService;
         this.taskExecutionService = taskExecutionService;
@@ -54,7 +58,7 @@ public class ExecutionApiService {
      */
     @Transactional
     public ReadJobExecutionDto start(final Long jobDefinitionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+        final JobDefinition jobDefinition = jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId);
 
         final Optional<JobExecution> runningExecutionOptional = jobDefinition.findRunningExecution();
         if (runningExecutionOptional.isPresent()) {
@@ -95,13 +99,12 @@ public class ExecutionApiService {
     @Transactional
     public void pause(final Long jobDefinitionId,
                       final Long jobExecutionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
-        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
+        jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
 
-        // PAUSING until the tasks that are already running have finished, then the run reports it as PAUSED.
-        // Once the in flight tasks have finished, the JobFinishedEvent will cause the job to enter the PAUSED state.
+        // Account for in-flight active tasks, will be transitioned to PAUSED by the JobRunEndedEvent once they are done.
         jobExecution.transitionTo(PAUSING);
-        jobDefinitionService.save(jobDefinition);
+        jobExecutionService.save(jobExecution);
 
         taskExecutionService.setStatusByJobExecutionId(
                 jobExecutionId,
@@ -121,11 +124,11 @@ public class ExecutionApiService {
     @Transactional
     public void stop(final Long jobDefinitionId,
                      final Long jobExecutionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
-        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
+        jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
 
         jobExecution.transitionTo(STOPPED);
-        jobDefinitionService.save(jobDefinition);
+        jobExecutionService.save(jobExecution);
 
         taskExecutionService.setStatusByJobExecutionId(
                 jobExecutionId,
@@ -145,8 +148,8 @@ public class ExecutionApiService {
     @Transactional
     public void resume(final Long jobDefinitionId,
                        final Long jobExecutionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getByIdForUpdate(jobDefinitionId);
-        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
+        jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
 
         if (!jobExecution.isPaused()) {
             throw new InvalidJobStatusTransitionException(
@@ -157,7 +160,7 @@ public class ExecutionApiService {
         }
 
         jobExecution.transitionTo(ACTIVE);
-        jobDefinitionService.save(jobDefinition);
+        jobExecutionService.save(jobExecution);
 
         taskExecutionService.setStatusByJobExecutionId(
                 jobExecutionId,
@@ -208,9 +211,9 @@ public class ExecutionApiService {
     @Transactional
     public Optional<ReadJobExecutionWithTasksDto> getExecution(final Long jobDefinitionId,
                                                                final Long jobExecutionId) {
-        final JobDefinition jobDefinition = jobDefinitionService.getById(jobDefinitionId);
+        jobDefinitionService.getById(jobDefinitionId);
 
-        return jobDefinition.findExecutionById(jobExecutionId)
+        return jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)
                 .map(readJobExecutionMapper::mapWithTasks);
     }
 }

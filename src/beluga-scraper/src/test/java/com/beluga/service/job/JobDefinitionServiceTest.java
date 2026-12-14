@@ -49,6 +49,8 @@ class JobDefinitionServiceTest {
 	private TaskDefinitionService taskDefinitionService;
 	@Mock
 	private TaskExecutionService taskExecutionService;
+	@Mock
+	private JobExecutionService jobExecutionService;
 	
 	@InjectMocks
 	private JobDefinitionService jobDefinitionService;
@@ -104,30 +106,30 @@ class JobDefinitionServiceTest {
 	}
 	
 	@Test
-	void shouldGetByIdForUpdate() {
+	void shouldGetAndLockByIdForUpdate() {
 		final Long id = 123L;
 		final JobDefinition jobDefinition = mock();
 		when(repository.findAndLockByIdForUpdate(id)).thenReturn(Optional.of(jobDefinition));
 		
-		final JobDefinition result = jobDefinitionService.getByIdForUpdate(id);
+		final JobDefinition result = jobDefinitionService.getAndLockByIdForUpdate(id);
 		
 		assertSame(jobDefinition, result);
 	}
 	
 	@Test
-	void shouldThrowJobDefinitionNotFoundExceptionForGetByIdForUpdate() {
+	void shouldThrowJobDefinitionNotFoundExceptionForGetAndLockByIdForUpdate() {
 		final Long id = 123L;
 		when(repository.findAndLockByIdForUpdate(id)).thenReturn(Optional.empty());
 		
-		assertThrows(JobDefinitionNotFoundException.class, () -> jobDefinitionService.getByIdForUpdate(id));
+		assertThrows(JobDefinitionNotFoundException.class, () -> jobDefinitionService.getAndLockByIdForUpdate(id));
 	}
 	
 	@Test
-	void shouldHaveTransactionalAnnotationOnGetByIdForUpdate() {
+	void shouldHaveTransactionalAnnotationOnGetAndLockByIdForUpdate() {
 		assertAnnotationPresentOnMethod(
 				JobDefinitionService.class,
 				Transactional.class,
-				"getByIdForUpdate",
+				"getAndLockByIdForUpdate",
 				Long.class
 		);
 	}
@@ -176,12 +178,12 @@ class JobDefinitionServiceTest {
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PLANNED)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		jobDefinitionService.activateJobExecution(jobDefinitionId, jobExecution.getId());
 		
 		assertEquals(ACTIVE, jobExecution.getStatus());
-		verify(repository).save(jobDefinition);
+		verify(jobExecutionService).save(jobExecution);
 	}
 	
 	@ParameterizedTest
@@ -200,12 +202,12 @@ class JobDefinitionServiceTest {
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), status)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		jobDefinitionService.activateJobExecution(jobDefinitionId, jobExecution.getId());
 		
 		assertEquals(status, jobExecution.getStatus());
-		verify(repository, never()).save(any());
+		verify(jobExecutionService, never()).save(any());
 	}
 	
 	@Test
@@ -217,12 +219,12 @@ class JobDefinitionServiceTest {
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), ACTIVE)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		
 		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
 
 		assertEquals(COMPLETED, jobExecution.getStatus());
-		verify(repository).save(jobDefinition);
+		verify(jobExecutionService).save(jobExecution);
 	}
 
 	@Test
@@ -234,13 +236,13 @@ class JobDefinitionServiceTest {
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PAUSING)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		when(taskExecutionService.hasTasksWithStatus(jobExecution.getId(), List.of(TaskStatus.PAUSED))).thenReturn(true);
 
 		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
 
 		assertEquals(PAUSED, jobExecution.getStatus());
-		verify(repository).save(jobDefinition);
+		verify(jobExecutionService).save(jobExecution);
 	}
 
 	@Test
@@ -252,13 +254,13 @@ class JobDefinitionServiceTest {
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), PAUSING)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 		when(taskExecutionService.hasTasksWithStatus(jobExecution.getId(), List.of(TaskStatus.PAUSED))).thenReturn(false);
 
 		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
 
 		assertEquals(COMPLETED, jobExecution.getStatus());
-		verify(repository).save(jobDefinition);
+		verify(jobExecutionService).save(jobExecution);
 	}
 
 	@ParameterizedTest
@@ -278,12 +280,12 @@ class JobDefinitionServiceTest {
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getStatus), status)
 				.create();
-		when(jobDefinition.getExecutionById(jobExecution.getId())).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecution.getId(), jobDefinitionId)).thenReturn(jobExecution);
 
 		jobDefinitionService.finishJobExecutionRun(jobDefinitionId, jobExecution.getId());
 
 		assertEquals(status, jobExecution.getStatus());
-		verify(repository, never()).save(any());
+		verify(jobExecutionService, never()).save(any());
 	}
 	
 	@Test

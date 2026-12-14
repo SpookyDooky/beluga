@@ -12,6 +12,7 @@ import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.result.ResultFile;
 import com.beluga.result_storage.ResultStorageService;
 import com.beluga.service.job.JobDefinitionService;
+import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.results.ResultFileService;
 import com.beluga.service.task.TaskExecutionService;
 import org.springframework.data.domain.Page;
@@ -28,6 +29,7 @@ public class ResultService {
 	private static final String DATA_FILE_NAME = "data.json";
 
 	private final JobDefinitionService jobDefinitionService;
+	private final JobExecutionService jobExecutionService;
 	private final TaskExecutionService taskExecutionService;
 	private final TaskResultDtoMapper taskResultDtoMapper;
 	private final ResultFileInfoMapper resultFileInfoMapper;
@@ -35,12 +37,14 @@ public class ResultService {
 	private final ResultFileService resultFileService;
 
 	public ResultService(final JobDefinitionService jobDefinitionService,
+	                     final JobExecutionService jobExecutionService,
 	                     final TaskExecutionService taskExecutionService,
 	                     final TaskResultDtoMapper taskResultDtoMapper,
 	                     final ResultFileInfoMapper resultFileInfoMapper,
 	                     final ResultStorageService resultStorageService,
 						 final ResultFileService resultFileService) {
 		this.jobDefinitionService = jobDefinitionService;
+		this.jobExecutionService = jobExecutionService;
 		this.taskExecutionService = taskExecutionService;
 		this.taskResultDtoMapper = taskResultDtoMapper;
 		this.resultFileInfoMapper = resultFileInfoMapper;
@@ -83,8 +87,7 @@ public class ResultService {
 			throw new TaskResultNotFoundException();
 		}
 		
-		final JobDefinition jobDefinition = jobDefinitionOptional.get();
-		if (!jobDefinition.hasExecutionById(executionId)) {
+		if (jobExecutionService.findByIdAndJobDefinitionId(executionId, jobDefinitionId).isEmpty()) {
 			throw new TaskResultNotFoundException();
 		}
 		
@@ -104,8 +107,7 @@ public class ResultService {
 	                                      final Long jobExecutionId,
 	                                      final int page,
 	                                      final int pageSize) {
-		final JobExecution jobExecution = jobDefinitionService.getById(jobDefinitionId)
-				.getExecutionById(jobExecutionId);
+		final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
 
 		return resultFileService.findByJobExecutionAndKeyPaged(
 				jobExecution,

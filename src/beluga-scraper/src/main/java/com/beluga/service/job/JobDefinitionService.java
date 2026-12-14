@@ -28,15 +28,18 @@ public class JobDefinitionService {
     private final JobDefinitionRepository repository;
     private final TaskDefinitionService taskDefinitionService;
     private final TaskExecutionService taskExecutionService;
+    private final JobExecutionService jobExecutionService;
 
     public JobDefinitionService(final ContextLogger logger,
                                 final JobDefinitionRepository repository,
                                 final TaskDefinitionService taskDefinitionService,
-                                final TaskExecutionService taskExecutionService) {
+                                final TaskExecutionService taskExecutionService,
+                                final JobExecutionService jobExecutionService) {
         this.logger = logger;
         this.repository = repository;
         this.taskDefinitionService = taskDefinitionService;
         this.taskExecutionService = taskExecutionService;
+        this.jobExecutionService = jobExecutionService;
     }
 
     /**
@@ -72,7 +75,7 @@ public class JobDefinitionService {
      * @throws JobDefinitionNotFoundException in case no {@link JobDefinition} exists with the id.
      */
     @Transactional(propagation = MANDATORY)
-    public JobDefinition getByIdForUpdate(final Long id) {
+    public JobDefinition getAndLockByIdForUpdate(final Long id) {
         return repository.findAndLockByIdForUpdate(id)
                 .orElseThrow(JobDefinitionNotFoundException::new);
     }
@@ -107,12 +110,12 @@ public class JobDefinitionService {
     @Transactional
     public void activateJobExecution(final Long jobDefinitionId,
                                      final Long jobExecutionId) {
-        final JobDefinition jobDefinition = getByIdForUpdate(jobDefinitionId);
-        final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
+        getAndLockByIdForUpdate(jobDefinitionId);
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
 
         if (jobExecution.isPlanned()) {
             jobExecution.transitionTo(ACTIVE);
-            repository.save(jobDefinition);
+            jobExecutionService.save(jobExecution);
         }
     }
 
@@ -137,8 +140,8 @@ public class JobDefinitionService {
                 JOB_ID, jobDefinitionId.toString(),
                 JOB_EXECUTION_ID, jobExecutionId.toString()
         ))) {
-            final JobDefinition jobDefinition = getByIdForUpdate(jobDefinitionId);
-            final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
+            getAndLockByIdForUpdate(jobDefinitionId);
+            final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
 
             if (jobExecution.isActive()) {
                 jobExecution.transitionTo(COMPLETED);
@@ -152,7 +155,7 @@ public class JobDefinitionService {
                 return;
             }
 
-            repository.save(jobDefinition);
+            jobExecutionService.save(jobExecution);
         }
     }
 
