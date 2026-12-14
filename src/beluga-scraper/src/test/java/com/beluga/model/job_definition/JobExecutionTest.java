@@ -9,10 +9,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.util.List;
 import java.util.stream.Stream;
 
-import static com.beluga.execution.model.task.TaskStatus.*;
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE;
@@ -30,27 +28,6 @@ class JobExecutionTest {
         assertSame(jobExecution, taskExecution.getJobExecution());
         assertEquals(1, jobExecution.getTasks().size());
         assertTrue(jobExecution.getTasks().contains(taskExecution));
-    }
-
-    @Test
-    void shouldGetTasksByStatus() {
-        final TaskExecution completedTask = Instancio.of(TaskExecution.class)
-                .set(field(TaskExecution::getStatus), COMPLETED)
-                .create();
-        final TaskExecution pausedTask = Instancio.of(TaskExecution.class)
-                .set(field(TaskExecution::getStatus), PAUSED)
-                .create();
-
-        final JobExecution jobExecution = Instancio.of(JobExecution.class)
-                .set(field(JobExecution::getTasks), List.of(
-                        completedTask,
-                        pausedTask
-                )).create();
-
-        final List<TaskExecution> result = jobExecution.getTasksByStatus(PAUSED);
-
-        assertEquals(1, result.size());
-        assertTrue(result.contains(pausedTask));
     }
 
     @ParameterizedTest

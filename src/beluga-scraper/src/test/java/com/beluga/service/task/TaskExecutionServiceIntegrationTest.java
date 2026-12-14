@@ -175,7 +175,7 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
 
         // Set one task to COMPLETED
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
-        taskExecutionService.setStatusById(taskExecutions.get(0).getId(), COMPLETED);
+        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusById(taskExecutions.get(0).getId(), COMPLETED));
 
         final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
 
@@ -336,8 +336,8 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
-        taskExecutionService.setStatusById(taskExecutions.get(0).getId(), ACTIVE);
-        taskExecutionService.setStatusById(taskExecutions.get(1).getId(), COMPLETED);
+        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusById(taskExecutions.get(0).getId(), ACTIVE));
+        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusById(taskExecutions.get(1).getId(), COMPLETED));
 
         transactionTemplate.executeWithoutResult(status -> taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(PLANNED), PAUSED));
 

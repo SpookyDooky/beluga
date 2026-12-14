@@ -28,7 +28,6 @@ public interface TaskExecutionRepository extends JpaRepository<TaskExecution, Lo
 	String SKIP_LOCKED_LOCK_TIMEOUT = "-2";
 
 	Page<TaskExecution> findByJobExecution(JobExecution jobExecution, Pageable pageable);
-	List<TaskExecution> findByJobExecutionAndStatusIn(JobExecution jobExecution, Collection<TaskStatus> statuses);
 
 	/**
 	 * Finds the ids of the first {@link TaskExecution}'s of a {@link JobExecution} with a status, by id, up to the limit,

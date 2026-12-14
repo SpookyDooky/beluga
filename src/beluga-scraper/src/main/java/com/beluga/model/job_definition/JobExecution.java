@@ -1,7 +1,6 @@
 package com.beluga.model.job_definition;
 
 import com.beluga.execution.model.task.TaskExecution;
-import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionException;
 import jakarta.persistence.*;
 
@@ -121,12 +120,6 @@ public class JobExecution {
 	
 	public List<TaskExecution> getTasks() {
 		return tasks;
-	}
-	
-	public List<TaskExecution> getTasksByStatus(final TaskStatus status) {
-		return tasks.stream()
-				.filter(task -> task.getStatus() == status)
-				.toList();
 	}
 	
 	public void setTasks(final List<TaskExecution> tasks) {

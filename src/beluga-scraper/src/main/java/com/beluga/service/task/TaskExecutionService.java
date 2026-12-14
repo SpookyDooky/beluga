@@ -80,21 +80,6 @@ public class TaskExecutionService {
     }
 
     /**
-     * Sets the status of a {@link TaskExecution}.
-     *
-     * @param id     the id of the {@link TaskExecution}.
-     * @param status the status.
-     */
-    @Transactional
-    public void setStatusById(final Long id,
-                              final TaskStatus status) {
-        final TaskExecution taskExecution = getById(id);
-        taskExecution.setStatus(status);
-
-        taskExecutionRepository.save(taskExecution);
-    }
-
-    /**
      * Adds a {@link ResultFile} to a {@link TaskExecution}.
      *
      * @param id         of the {@link TaskExecution}.
@@ -120,12 +105,6 @@ public class TaskExecutionService {
     public Page<TaskExecution> findByJobExecutionPaged(final JobExecution jobExecution,
                                                        final Pageable pageable) {
         return taskExecutionRepository.findByJobExecution(jobExecution, pageable);
-    }
-
-    @Transactional(propagation = MANDATORY)
-    public List<TaskExecution> findAllByJobExecutionAndStatus(final JobExecution jobExecution,
-                                                              final Collection<TaskStatus> statuses) {
-        return taskExecutionRepository.findByJobExecutionAndStatusIn(jobExecution, statuses);
     }
 
     /**

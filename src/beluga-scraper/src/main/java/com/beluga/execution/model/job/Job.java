@@ -1,12 +1,9 @@
 package com.beluga.execution.model.job;
 
 import com.beluga.execution.model.task.ScrapingConfiguration;
-import com.beluga.execution.model.task.Task;
 import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.model.job_definition.JobExecution;
 
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * This is aimed at the execution of a {@link JobDefinition}.
@@ -27,7 +24,6 @@ public class Job {
 	 */
 	private ScrapingConfiguration scrapingConfiguration;
 	
-	private final List<Task> tasks = new ArrayList<>();
 	
 	public Long getId() {
 		return id;
@@ -67,14 +63,5 @@ public class Job {
 	
 	public void setScrapingConfiguration(final ScrapingConfiguration scrapingConfiguration) {
 		this.scrapingConfiguration = scrapingConfiguration;
-	}
-	
-	public List<Task> getTasks() {
-		return tasks;
-	}
-	
-	public void setTasks(final List<Task> tasks) {
-		this.tasks.clear();
-		this.tasks.addAll(tasks);
 	}
 }

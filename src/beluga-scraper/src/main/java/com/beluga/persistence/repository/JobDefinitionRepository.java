@@ -24,7 +24,7 @@ public interface JobDefinitionRepository extends CrudRepository<JobDefinition, L
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select jobDefinition from JobDefinition jobDefinition where jobDefinition.id = :id")
-    Optional<JobDefinition> findByIdForUpdate(@Param("id") Long id);
+    Optional<JobDefinition> findAndLockByIdForUpdate(@Param("id") Long id);
 
     void deleteByName(String name);
 }
