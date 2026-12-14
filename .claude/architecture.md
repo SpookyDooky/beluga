@@ -559,7 +559,7 @@ save leaves the job deleted.
 | --- | --- | --- |
 | 1 | `JobExecutorService.execute(Job)` (`@Async`), called after the commit that created, resumed or recovered the execution ([§4.2](#42-request-flows-before-the-executor)). | async (holds one pool thread for the whole job) |
 | 2 | Publishes `JobStartedEvent` → `JobEventHandler` sets the execution to ACTIVE if it is still PLANNED. | same, synchronous |
-| 3 | Creates a `JitterRateLimiter(tasksPerSecond)`. Then, in a loop: `acquire()`, then `TaskExecutionService.claimNextPlannedTask` claims the execution's unlocked PLANNED task with the lowest id in its own transaction (an id-only `SELECT … FOR NO KEY UPDATE SKIP LOCKED`, an update to ACTIVE, and a select of its URL into a `ClaimedTask`, so no entities are loaded). If there is none, the loop ends. Otherwise it builds the `Task` from the `Job`'s snapshot and the `ClaimedTask` (`TaskMapper`), and calls `Worker.execute(task)`. | same |
+| 3 | Creates a `JitterRateLimiter(tasksPerSecond)`. Then, in a loop: `acquire(…)`, which ends early when the execution has no PLANNED task left (see [§4.5](#45-concurrency-and-in-memory-state)), in which case the loop ends; then `TaskExecutionService.claimNextPlannedTask` claims the execution's unlocked PLANNED task with the lowest id in its own transaction (an id-only `SELECT … FOR NO KEY UPDATE SKIP LOCKED`, an update to ACTIVE, and a select of its URL into a `ClaimedTask`, so no entities are loaded). If there is none, the loop ends. Otherwise it builds the `Task` from the `Job`'s snapshot and the `ClaimedTask` (`TaskMapper`), and calls `Worker.execute(task)`. | same |
 | 4 | `Worker.execute` (`@Async`) establishes the MDC, then publishes `TaskStartedEvent` → `TaskExecutionEventHandler#onTaskStarted` (ACTIVE plus `executedAt`), and an `ActivityEvent(TaskStartedActivity)`. | async worker; status update is synchronous and transactional |
 | 5 | `ScrapingService.scrape` → `HttpService` (publishes `RequestActivity`). | worker |
 | 6 | Publishes `TaskResultEvent` for `data.json` and, when `storeSource` is on, for `source.html` → `ResultStorageService` (`@Async`) → provider → `TaskResultStoredEvent` → `TaskExecutionEventHandler#onTaskResultStored` (`@Async`) inserts a `ResultFile`. | async |
@@ -579,9 +579,9 @@ save leaves the job deleted.
 
 - **Pause:** `ExecutionApiService.pause` sets the execution to PAUSING and its PLANNED tasks to PAUSED with one update
   query. In-flight tasks finish normally. The dispatch loop's next claim finds no PLANNED task and the loop ends; once
-  the in-flight tasks have finished, `finishJobExecutionRun` moves the execution from PAUSING to PAUSED. The loop only
-  claims again after its current rate-limiter wait, so for a job with a low rate an execution can stay PAUSING for up
-  to one task interval even with nothing in flight. A claim that races the pause either locked its row first, and the
+  the in-flight tasks have finished, `finishJobExecutionRun` moves the execution from PAUSING to PAUSED. A run that is
+  waiting for the rate limiter notices the pause within about a second, even at a low rate, so an execution stays
+  PAUSING only while its in-flight tasks run. A claim that races the pause either locked its row first, and the
   task counts as in flight, or runs after the pause and finds no PLANNED task. A pause before the run starts works the
   same way: the run finds nothing to claim.
 - **Stop:** sets the execution to STOPPED and its PLANNED and PAUSED tasks to STOPPED with one update query. The run
@@ -625,6 +625,10 @@ Which tasks are left, running, paused or stopped is only kept in the database.
   - With 5 % probability it adds a further sleep of the value `acquire()` returned. That value is in seconds but is
     used as milliseconds, so the sleep is almost always 0 ms. This is a bug.
   - The average rate stays about `tasksPerSecond`; only the phase shifts **(inferred)**.
+  - The dispatch loop calls `acquire(permitNeeded)`. Waits longer than one second, for the permit or the jitter, are
+    split into one-second steps, and between steps it asks `permitNeeded`, which checks with an `exists` query whether
+    the execution still has a PLANNED task. If not, the wait ends early and the loop ends. At one task per second or
+    more no wait is longer than a step, so the check never runs.
 - **Shutdown:** not handled. There is no `@PreDestroy`, `SmartLifecycle` or `ContextClosedEvent`. In-flight runs are
   lost, and recovery happens on the next startup through `JobScheduler`.
 

@@ -145,6 +145,25 @@ class JobExecutorServiceTest {
 		verify(applicationEventPublisher, timeout(5_000)).publishEvent(any(JobRunEndedEvent.class));
 	}
 
+	@Test
+	void shouldEndRunWithoutWaitingOutTheRateWhenNoPlannedTaskIsLeft() {
+		// At 0.01 tasks per second the run waits 2 to 5 seconds of jitter before its first claim
+		final Job job = Instancio.of(Job.class)
+				.set(
+						field(Job::getExecutionConfiguration),
+						Instancio.of(ExecutionConfiguration.class)
+								.set(field(ExecutionConfiguration::getTasksPerSecond), 0.01)
+								.create()
+				).create();
+		// A pause or stop has left no PLANNED task while the run is waiting
+		when(taskExecutionService.hasTasksWithStatus(job.getId(), List.of(TaskStatus.PLANNED))).thenReturn(false);
+
+		assertTimeoutPreemptively(Duration.ofSeconds(3), () -> jobExecutorService.execute(job));
+
+		verify(taskExecutionService, never()).claimNextPlannedTask(any());
+		verify(applicationEventPublisher).publishEvent(any(JobRunEndedEvent.class));
+	}
+
 	private Job createJob() {
 		return Instancio.of(Job.class)
 				.set(

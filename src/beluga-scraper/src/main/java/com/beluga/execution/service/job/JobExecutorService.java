@@ -72,7 +72,11 @@ public class JobExecutorService {
     private void dispatchTasks(final Job job,
                                final JitterRateLimiter rateLimiter) {
         while (true) {
-            rateLimiter.acquire();
+            // At a low rate the wait between claims is long. It ends early once a pause or stop has left no PLANNED task,
+            // so the run ends without waiting out the rest of the interval.
+            if (!rateLimiter.acquire(() -> hasPlannedTasks(job.getId()))) {
+                return;
+            }
 
             final Optional<ClaimedTask> claimedTaskOptional = taskExecutionService.claimNextPlannedTask(job.getId());
             if (claimedTaskOptional.isEmpty()) {
@@ -81,6 +85,10 @@ public class JobExecutorService {
 
             worker.execute(taskMapper.map(job, claimedTaskOptional.get()));
         }
+    }
+
+    private boolean hasPlannedTasks(final Long jobId) {
+        return taskExecutionService.hasTasksWithStatus(jobId, List.of(TaskStatus.PLANNED));
     }
 
     private void waitForAllTasksToFinish(final Long jobId) {
