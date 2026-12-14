@@ -129,7 +129,7 @@ class JobDefinitionServiceTest {
 		assertAnnotationPresentOnMethod(
 				JobDefinitionService.class,
 				Transactional.class,
-				"getByIdForUpdate",
+				"getAndLockByIdForUpdate",
 				Long.class
 		);
 	}
