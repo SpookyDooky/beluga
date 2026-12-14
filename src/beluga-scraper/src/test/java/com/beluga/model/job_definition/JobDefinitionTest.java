@@ -201,12 +201,4 @@ class JobDefinitionTest {
 		
 		assertTrue(result.isEmpty());
 	}
-	
-	@Test
-	void shouldHasExecutionId() {
-		final JobDefinition jobDefinition = Instancio.create(JobDefinition.class);
-		final Long executionId = jobDefinition.getExecutions().getFirst().getId();
-		
-		assertTrue(jobDefinition.hasExecutionById(executionId));
-	}
 }

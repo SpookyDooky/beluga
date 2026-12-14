@@ -11,6 +11,7 @@ import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.result.ResultFile;
 import com.beluga.result_storage.ResultStorageService;
 import com.beluga.service.job.JobDefinitionService;
+import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.results.ResultFileService;
 import com.beluga.service.task.TaskExecutionService;
 import org.junit.jupiter.api.Test;
@@ -38,6 +39,8 @@ class ResultServiceTest {
 	@Mock
 	private JobDefinitionService jobDefinitionService;
 	@Mock
+	private JobExecutionService jobExecutionService;
+	@Mock
 	private TaskExecutionService taskExecutionService;
 	@Mock
 	private TaskResultDtoMapper taskResultDtoMapper;
@@ -62,7 +65,7 @@ class ResultServiceTest {
 		
 		final JobDefinition jobDefinition = mock();
 		when(jobDefinitionService.findById(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-		when(jobDefinition.hasExecutionById(jobExecutionId)).thenReturn(true);
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(mock()));
 
 		final TaskExecution taskExecution = mock(RETURNS_DEEP_STUBS);
 		when(taskExecutionService.findById(taskExecutionId)).thenReturn(Optional.of(taskExecution));
@@ -119,7 +122,7 @@ class ResultServiceTest {
 		
 		final JobDefinition jobDefinition = mock();
 		when(jobDefinitionService.findById(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-		when(jobDefinition.hasExecutionById(jobExecutionId)).thenReturn(false);
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.empty());
 		
 		assertThrowsTaskResultNotFoundExceptionForGetTaskResult(
 				jobDefinitionId,
@@ -139,7 +142,7 @@ class ResultServiceTest {
 		
 		final JobDefinition jobDefinition = mock();
 		when(jobDefinitionService.findById(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-		when(jobDefinition.hasExecutionById(jobExecutionId)).thenReturn(true);
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(mock()));
 		
 		when(taskExecutionService.findById(taskExecutionId)).thenReturn(Optional.empty());
 		
@@ -161,7 +164,7 @@ class ResultServiceTest {
 		
 		final JobDefinition jobDefinition = mock();
 		when(jobDefinitionService.findById(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-		when(jobDefinition.hasExecutionById(jobExecutionId)).thenReturn(true);
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(mock()));
 		
 		final TaskExecution taskExecution = mock(RETURNS_DEEP_STUBS);
 		when(taskExecutionService.findById(taskExecutionId)).thenReturn(Optional.of(taskExecution));
@@ -181,11 +184,8 @@ class ResultServiceTest {
 		final int page = 0;
 		final int pageSize = 1;
 		
-		final JobDefinition jobDefinition = mock();
-		when(jobDefinitionService.getById(jobDefinitionId)).thenReturn(jobDefinition);
-		
 		final JobExecution jobExecution = mock();
-		when(jobDefinition.getExecutionById(jobExecutionId)).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(jobExecution);
 
 		final ResultFile resultFile = mock();
 		final Page<ResultFile> resultFilePage = new PageImpl<>(List.of(resultFile));
@@ -217,7 +217,7 @@ class ResultServiceTest {
 		
 		final JobDefinition jobDefinition = mock();
 		when(jobDefinitionService.findById(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-		when(jobDefinition.hasExecutionById(jobExecutionId)).thenReturn(true);
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(mock()));
 		
 		final TaskExecution taskExecution = mock(RETURNS_DEEP_STUBS);
 		when(taskExecutionService.findById(taskExecutionId)).thenReturn(Optional.of(taskExecution));
@@ -248,7 +248,7 @@ class ResultServiceTest {
 		
 		final JobDefinition jobDefinition = mock();
 		when(jobDefinitionService.findById(jobDefinitionId)).thenReturn(Optional.of(jobDefinition));
-		when(jobDefinition.hasExecutionById(jobExecutionId)).thenReturn(true);
+		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(mock()));
 		
 		final TaskExecution taskExecution = mock(RETURNS_DEEP_STUBS);
 		when(taskExecutionService.findById(taskExecutionId)).thenReturn(Optional.of(taskExecution));

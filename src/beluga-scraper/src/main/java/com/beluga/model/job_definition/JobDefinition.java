@@ -155,9 +155,4 @@ public class JobDefinition {
 		return findExecutionById(executionId)
 				.orElseThrow(() -> new JobExecutionNotFoundException(executionId));
 	}
-	
-	public boolean hasExecutionById(final Long executionId) {
-		return findExecutionById(executionId)
-				.isPresent();
-	}
 }

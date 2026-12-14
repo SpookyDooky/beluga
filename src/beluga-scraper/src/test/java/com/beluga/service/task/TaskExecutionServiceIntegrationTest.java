@@ -258,7 +258,7 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
         final CountDownLatch locked = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final CompletableFuture<Void> jobDefinitionLock = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(status -> {
-            jobDefinitionService.getByIdForUpdate(jobDefinitionId);
+            jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId);
             locked.countDown();
             awaitRelease(release);
         }));
