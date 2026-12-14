@@ -99,10 +99,15 @@ public class ExecutionApiService {
         final JobExecution jobExecution = jobDefinition.getExecutionById(jobExecutionId);
 
         // PAUSING until the tasks that are already running have finished, then the run reports it as PAUSED.
+        // Once the in flight tasks have finished, the JobFinishedEvent will cause the job to enter the PAUSED state.
         jobExecution.transitionTo(PAUSING);
         jobDefinitionService.save(jobDefinition);
 
-        taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(TaskStatus.PLANNED), TaskStatus.PAUSED);
+        taskExecutionService.setStatusByJobExecutionId(
+                jobExecutionId,
+                List.of(TaskStatus.PLANNED),
+                TaskStatus.PAUSED
+        );
     }
 
     /**
@@ -154,7 +159,11 @@ public class ExecutionApiService {
         jobExecution.transitionTo(ACTIVE);
         jobDefinitionService.save(jobDefinition);
 
-        taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(TaskStatus.PAUSED), TaskStatus.PLANNED);
+        taskExecutionService.setStatusByJobExecutionId(
+                jobExecutionId,
+                List.of(TaskStatus.PAUSED),
+                TaskStatus.PLANNED
+        );
 
         final Job job = jobService.createJob(jobExecution);
         startExecution(job);
