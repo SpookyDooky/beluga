@@ -222,17 +222,21 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
 		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
 
+		// Pause execution
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
 				.andExpect(status().isNoContent());
 
+		// Wait until execution has been paused
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
 				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
 						.andExpect(jsonPath("$.status").value("PAUSED")));
 
+		// Stop execution
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/stop"))
 				.andExpect(status().isNoContent());
 
+		// Verify all tasks have STOPPED as status
 		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
 		assertEquals(readJobExecutionWithTasksDto.getTasks().size(), countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.STOPPED));
 	}
@@ -248,10 +252,11 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
 		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
 
+		// Pause execution
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
 				.andExpect(status().isNoContent());
 
-		// PAUSING until the executor has no tasks of the run left, then PAUSED
+		// Wait until execution has been paused
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
 				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
@@ -263,15 +268,17 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
 		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
 
-		// The run claims its first task only after several seconds, so none has run yet.
+		// Pause execution
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
 				.andExpect(status().isNoContent());
 
+		// Wait until execution has been paused
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
 				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
 						.andExpect(jsonPath("$.status").value("PAUSED")));
 
+		// Verify all tasks have been paused
 		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
 		assertEquals(readJobExecutionWithTasksDto.getTasks().size(), countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED));
 	}
@@ -282,18 +289,22 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		final ReadJobDefinitionDto readJobDefinitionDto = createFastJob();
 		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
 
+		// Wait until at least one task has completed
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
 				.until(() -> countTasksWithStatus(getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId()), TaskStatus.COMPLETED) > 0);
 
+		// Pause execution
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
 				.andExpect(status().isNoContent());
 
+		// Wait until execution has been paused
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
 				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
 						.andExpect(jsonPath("$.status").value("PAUSED")));
 
+		// Verify that the tasks that are completed plus the tasks that are paused are equal to the total task count
 		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
 		assertTrue(countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED) > 0);
 		assertEquals(
