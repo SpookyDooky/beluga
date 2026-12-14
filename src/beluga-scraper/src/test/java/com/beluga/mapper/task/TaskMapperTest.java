@@ -1,5 +1,7 @@
 package com.beluga.mapper.task;
 
+import com.beluga.execution.model.job.Job;
+import com.beluga.execution.model.task.ClaimedTask;
 import com.beluga.execution.model.task.ScrapingConfiguration;
 import com.beluga.execution.model.task.Task;
 import com.beluga.execution.model.task.TaskDefinition;
@@ -43,4 +45,19 @@ class TaskMapperTest {
 		assertSame(scrapingConfiguration, task.getScrapingConfiguration());
 	}
 	
+	@Test
+	void shouldMapClaimedTaskOfJob() {
+		final Job job = Instancio.of(Job.class)
+				.withSetting(COLLECTION_MAX_SIZE, 1)
+				.create();
+		final ClaimedTask claimedTask = Instancio.create(ClaimedTask.class);
+
+		final Task task = mapper.map(job, claimedTask);
+
+		assertEquals(claimedTask.id(), task.getId());
+		assertEquals(claimedTask.url(), task.getUrl());
+		assertSame(job.getScrapingConfiguration(), task.getScrapingConfiguration());
+		assertSame(job, task.getJob());
+	}
+
 }
