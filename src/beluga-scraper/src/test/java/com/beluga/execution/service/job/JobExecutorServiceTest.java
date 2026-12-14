@@ -1,6 +1,6 @@
 package com.beluga.execution.service.job;
 
-import com.beluga.execution.event.job.JobFinishedEvent;
+import com.beluga.execution.event.job.JobRunEndedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.execution.model.job.ExecutionConfiguration;
 import com.beluga.execution.model.job.Job;
@@ -52,7 +52,7 @@ class JobExecutorServiceTest {
 	@Captor
 	private ArgumentCaptor<JobStartedEvent> jobStartedEventArgumentCaptor;
 	@Captor
-	private ArgumentCaptor<JobFinishedEvent> jobFinishedEventArgumentCaptor;
+	private ArgumentCaptor<JobRunEndedEvent> jobRunEndedEventArgumentCaptor;
 
 	@Test
 	void shouldPublishJobStartedEvent() {
@@ -93,21 +93,21 @@ class JobExecutorServiceTest {
 	}
 
 	@Test
-	void shouldPublishJobFinishedEventWhenNoTaskIsPlanned() {
+	void shouldPublishJobRunEndedEventWhenNoTaskIsPlanned() {
 		final Job job = createJob();
 		when(taskExecutionService.claimNextPlannedTask(job.getId())).thenReturn(Optional.empty());
 
 		executeWithTimeout(job);
 
-		verify(applicationEventPublisher).publishEvent(jobFinishedEventArgumentCaptor.capture());
-		final JobFinishedEvent jobFinishedEvent = jobFinishedEventArgumentCaptor.getValue();
+		verify(applicationEventPublisher).publishEvent(jobRunEndedEventArgumentCaptor.capture());
+		final JobRunEndedEvent jobRunEndedEvent = jobRunEndedEventArgumentCaptor.getValue();
 
-		assertEquals(job.getJobDefinitionId(), jobFinishedEvent.getJobDefinitionId());
-		assertEquals(job.getId(), jobFinishedEvent.getJobExecutionId());
+		assertEquals(job.getJobDefinitionId(), jobRunEndedEvent.getJobDefinitionId());
+		assertEquals(job.getId(), jobRunEndedEvent.getJobExecutionId());
 	}
 
 	@Test
-	void shouldPublishJobFinishedEventWhenAllTasksAreDone() {
+	void shouldPublishJobRunEndedEventWhenAllTasksAreDone() {
 		final Job job = createJob();
 		final ClaimedTask claimedTask = Instancio.create(ClaimedTask.class);
 		final Task task = mock();
@@ -121,11 +121,11 @@ class JobExecutorServiceTest {
 
 		executeWithTimeout(job);
 
-		verify(applicationEventPublisher).publishEvent(any(JobFinishedEvent.class));
+		verify(applicationEventPublisher).publishEvent(any(JobRunEndedEvent.class));
 	}
 
 	@Test
-	void shouldPublishJobFinishedEventOnlyAfterRunningTasksHaveFinished() {
+	void shouldPublishJobRunEndedEventOnlyAfterRunningTasksHaveFinished() {
 		final Job job = createJob();
 		final ClaimedTask claimedTask = Instancio.create(ClaimedTask.class);
 		final Task runningTask = mock();
@@ -138,11 +138,11 @@ class JobExecutorServiceTest {
 		new Thread(() -> jobExecutorService.execute(job)).start();
 		// The run has dispatched runningTask, found no more planned tasks and is now waiting for runningTask to finish.
 		verify(taskExecutionService, timeout(5_000).times(2)).claimNextPlannedTask(job.getId());
-		verify(applicationEventPublisher, after(500).never()).publishEvent(any(JobFinishedEvent.class));
+		verify(applicationEventPublisher, after(500).never()).publishEvent(any(JobRunEndedEvent.class));
 
 		// runningTask finishes, so the execution has no ACTIVE task left
 		taskRunning.set(false);
-		verify(applicationEventPublisher, timeout(5_000)).publishEvent(any(JobFinishedEvent.class));
+		verify(applicationEventPublisher, timeout(5_000)).publishEvent(any(JobRunEndedEvent.class));
 	}
 
 	private Job createJob() {

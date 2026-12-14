@@ -1,6 +1,6 @@
 package com.beluga.execution.service.job;
 
-import com.beluga.execution.event.job.JobFinishedEvent;
+import com.beluga.execution.event.job.JobRunEndedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.execution.model.job.Job;
 import com.beluga.execution.model.task.ClaimedTask;
@@ -66,7 +66,7 @@ public class JobExecutorService {
         dispatchTasks(job, jitterRateLimiter);
         waitForAllTasksToFinish(job.getId());
 
-        eventPublisher.publishEvent(new JobFinishedEvent(job.getJobDefinitionId(), job.getId()));
+        eventPublisher.publishEvent(new JobRunEndedEvent(job.getJobDefinitionId(), job.getId()));
     }
 
     private void dispatchTasks(final Job job,

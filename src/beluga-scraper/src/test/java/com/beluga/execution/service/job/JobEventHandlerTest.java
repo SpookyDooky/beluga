@@ -1,6 +1,6 @@
 package com.beluga.execution.service.job;
 
-import com.beluga.execution.event.job.JobFinishedEvent;
+import com.beluga.execution.event.job.JobRunEndedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.service.job.JobDefinitionService;
 import org.instancio.Instancio;
@@ -31,10 +31,10 @@ class JobEventHandlerTest {
 	}
 	
 	@Test
-	void shouldOnJobFinishedEvent() {
-		final JobFinishedEvent event = Instancio.create(JobFinishedEvent.class);
+	void shouldOnJobRunEndedEvent() {
+		final JobRunEndedEvent event = Instancio.create(JobRunEndedEvent.class);
 		
-		jobEventHandler.onJobFinishedEvent(event);
+		jobEventHandler.onJobRunEndedEvent(event);
 		
 		verify(jobDefinitionService).finishJobExecutionRun(event.getJobDefinitionId(), event.getJobExecutionId());
 	}

@@ -102,7 +102,7 @@ public class ExecutionApiService {
         jobDefinitionService.getAndLockByIdForUpdate(jobDefinitionId);
         final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
 
-        // Account for in-flight active tasks, will be transitioned to PAUSED by the event when a job finishes.
+        // Account for in-flight active tasks, will be transitioned to PAUSED by the JobRunEndedEvent once they are done.
         jobExecution.transitionTo(PAUSING);
         jobExecutionService.save(jobExecution);
 

@@ -217,9 +217,9 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 | --- | --- |
 | Job → PLANNED (created), with its tasks PLANNED | `JobService.createJobByJobDefinitionId` (one `INSERT … SELECT` for the tasks) |
 | Job PLANNED → ACTIVE | `JobEventHandler#onJobStartedEvent` → `JobDefinitionService.activateJobExecution`. Skipped unless the execution is PLANNED (it is already ACTIVE after a resume or recovery, or was paused or stopped before the run). |
-| Job ACTIVE → COMPLETED | `JobEventHandler#onJobFinishedEvent` → `JobDefinitionService.finishJobExecutionRun`, once the run has no PLANNED tasks left and none running. A PAUSING execution without PAUSED tasks (paused just as its last tasks finished) is completed too, because all its tasks are done; STOPPED and other statuses are skipped and logged. This happens **even if every task failed**. |
+| Job ACTIVE → COMPLETED | `JobEventHandler#onJobRunEndedEvent` → `JobDefinitionService.finishJobExecutionRun`, once the run has no PLANNED tasks left and none running. A PAUSING execution without PAUSED tasks (paused just as its last tasks finished) is completed too, because all its tasks are done; STOPPED and other statuses are skipped and logged. This happens **even if every task failed**. |
 | Job → PAUSING / STOPPED | `ExecutionApiService.pause/stop` |
-| Job PAUSING → PAUSED | `JobEventHandler#onJobFinishedEvent` → `JobDefinitionService.finishJobExecutionRun`, when the execution is PAUSING and has PAUSED tasks. Decided under the job definition lock, so a pause that was still committing when the run ended is seen. At startup, `JobScheduler` moves PAUSING executions to PAUSED. |
+| Job PAUSING → PAUSED | `JobEventHandler#onJobRunEndedEvent` → `JobDefinitionService.finishJobExecutionRun`, when the execution is PAUSING and has PAUSED tasks. Decided under the job definition lock, so a pause that was still committing when the run ended is seen. At startup, `JobScheduler` moves PAUSING executions to PAUSED. |
 | Job PAUSED → ACTIVE | `ExecutionApiService.resume` (only from PAUSED, even though PLANNED → ACTIVE is a valid transition) |
 | Task PLANNED → ACTIVE (claimed) | `JobExecutorService` → `TaskExecutionService.claimNextPlannedTask` |
 | Task → ACTIVE (+ `executedAt`) / COMPLETED / FAILED | `TaskExecutionEventHandler` |
@@ -566,7 +566,7 @@ save leaves the job deleted.
 | 7 | Publishes `ActivityEvent(TaskCompletedActivity)`, then `TaskCompletedEvent` → `TaskExecutionEventHandler#onTaskCompleted` (synchronous, COMPLETED). | worker |
 | 7' | **On any exception in 4–7:** the error is logged, then `TaskFailedEvent` → `onTaskFailed` (synchronous, FAILED). No result events and no failure activity. | worker |
 | 8 | Once no PLANNED task is left, `waitForAllTasksToFinish` checks every **100 ms** whether the execution still has an ACTIVE task (`TaskExecutionService.hasTasksWithStatus`, an `exists` query on the `(job_execution_id, status)` index), until it has none. | job thread |
-| 9 | Publishes `JobFinishedEvent` → `JobEventHandler` → `JobDefinitionService.finishJobExecutionRun`, which decides under the job definition lock: ACTIVE → COMPLETED; PAUSING with PAUSED tasks → PAUSED; PAUSING without them → COMPLETED; any other status (STOPPED) is left alone. | job thread, synchronous |
+| 9 | Publishes `JobRunEndedEvent` → `JobEventHandler` → `JobDefinitionService.finishJobExecutionRun`, which decides under the job definition lock: ACTIVE → COMPLETED; PAUSING with PAUSED tasks → PAUSED; PAUSING without them → COMPLETED; any other status (STOPPED) is left alone. | job thread, synchronous |
 
 **Consequences of the async storage step**
 
@@ -594,7 +594,7 @@ save leaves the job deleted.
 | Event | Fields | Published by | Listeners | Mode |
 | --- | --- | --- | --- | --- |
 | `JobStartedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute` | `JobEventHandler#onJobStartedEvent` | sync |
-| `JobFinishedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute`, when the run has no PLANNED task left and the execution has no ACTIVE task (also after a pause or stop) | `JobEventHandler#onJobFinishedEvent` | sync |
+| `JobRunEndedEvent` | jobDefinitionId, jobExecutionId | `JobExecutorService#execute`, when the run has no PLANNED task left and the execution has no ACTIVE task (also after a pause or stop) | `JobEventHandler#onJobRunEndedEvent` | sync |
 | `TaskStartedEvent` | jobDefinitionId, jobId (= JobExecution id), taskId (= TaskExecution id) | `Worker` | `TaskExecutionEventHandler#onTaskStarted` | sync, tx |
 | `TaskCompletedEvent` | same as above | `Worker` | `TaskExecutionEventHandler#onTaskCompleted` | sync, tx |
 | `TaskFailedEvent` | same as above | `Worker` | `TaskExecutionEventHandler#onTaskFailed` | sync, tx |

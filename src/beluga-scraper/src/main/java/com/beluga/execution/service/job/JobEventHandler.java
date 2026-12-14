@@ -1,7 +1,7 @@
 package com.beluga.execution.service.job;
 
 import com.beluga.execution.event.job.JobEvent;
-import com.beluga.execution.event.job.JobFinishedEvent;
+import com.beluga.execution.event.job.JobRunEndedEvent;
 import com.beluga.execution.event.job.JobStartedEvent;
 import com.beluga.service.job.JobDefinitionService;
 import org.springframework.context.event.EventListener;
@@ -28,7 +28,7 @@ public class JobEventHandler {
 	}
 
 	@EventListener
-	public void onJobFinishedEvent(final JobFinishedEvent event) {
+	public void onJobRunEndedEvent(final JobRunEndedEvent event) {
 		jobDefinitionService.finishJobExecutionRun(
 				event.getJobDefinitionId(),
 				event.getJobExecutionId()
