@@ -87,6 +87,7 @@ calls ([§4.3](#43-execution-event-driven)).
 | `src/logging/` | Small library: `ContextLogger` over Log4j2 plus MDC, auto-configured through `META-INF/spring/...AutoConfiguration.imports`. |
 | `docs/` | User docs (`configuration/*.md`, `operations/` (health checks), `system_guarantees/`) and OpenAPI specs (`api_specs/*.yaml`). Update them when documented behaviour changes. |
 | `compose/docker-compose.yml` | Local MinIO (9000/9001) and PostgreSQL (5432). |
+| `test-server/` | Python HTTP server (standard library only) to run jobs against in manual and load tests: answers any path with a fixed HTML page or a random file from `--directory`, `?delay=` and `?status=` simulate slow or failing sites. `generate_files.py` generates random product pages into the git-ignored `test-server/files/`. Not used by the automated tests. |
 | `Dockerfile` | Multi-stage build. The runtime image creates `/app/db` and `/app/data`, runs as user `beluga` with `SPRING_PROFILES_ACTIVE=docker`, exposes 8080, and has a `HEALTHCHECK` that curls `/actuator/health`. |
 | `.github/workflows/test.yml` | CI: creates `/app/db`, then runs `mvn verify` (all tests plus lint) from `src/`. |
 | `.claude/` | Agent instructions (`CLAUDE.md`, `rules/`, this file). |

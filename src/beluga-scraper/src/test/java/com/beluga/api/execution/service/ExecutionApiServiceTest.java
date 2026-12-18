@@ -308,7 +308,7 @@ class ExecutionApiServiceTest {
 		final Long jobDefinitionId = 123L;
 		final Long jobExecutionId = 123L;
 		final JobExecution jobExecution = mock();
-		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(jobExecution));
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(jobExecution);
 		
 		final ReadJobExecutionDto expected = mock();
 		when(readJobExecutionMapper.map(jobExecution)).thenReturn(expected);
@@ -320,17 +320,19 @@ class ExecutionApiServiceTest {
 
 	@Test
 	void shouldGetTaskExecutions() {
+		final Long jobDefinitionId = 1L;
+		final Long jobExecutionId = 2L;
 		final TaskExecution taskExecution = mock();
 		final JobExecution jobExecution = Instancio.of(JobExecution.class)
 				.set(field(JobExecution::getTasks), List.of(taskExecution))
 				.create();
 
-		when(jobExecutionService.getByIdAndJobDefinitionId(1L, 2L)).thenReturn(jobExecution);
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(jobExecution);
 
 		final ReadTaskExecutionDto readTaskExecutionDto = mock();
 		when(readTaskExecutionMapper.map(taskExecution)).thenReturn(readTaskExecutionDto);
 
-		final List<ReadTaskExecutionDto> taskExecutions = executionApiService.getTaskExecutions(1L, 2L);
+		final List<ReadTaskExecutionDto> taskExecutions = executionApiService.getTaskExecutions(jobDefinitionId, jobExecutionId);
 
 		assertEquals(1, taskExecutions.size());
 		assertTrue(taskExecutions.contains(readTaskExecutionDto));

@@ -1,7 +1,7 @@
 package com.beluga.api.results.controller;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.job.dto.read.ReadJobDefinitionDto;
 import com.beluga.api.job.dto.write.WriteExecutionConfigurationDto;
 import com.beluga.api.job.dto.write.WriteJobDefinitionDto;
@@ -20,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
@@ -83,14 +84,14 @@ class ResultsControllerIntegrationTest extends BaseIntegrationTest {
 				ReadJobExecutionDto.class
 		);
 		
-		// Retrieve job executions with tasks
-		final MvcResult jobExecutionWithTasks = mvc.perform(
-				get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId())
+		// Retrieve the tasks of the job execution
+		final MvcResult taskExecutionsResult = mvc.perform(
+				get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks")
 		).andReturn();
 		
-		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = objectMapper.readValue(
-				jobExecutionWithTasks.getResponse().getContentAsByteArray(),
-				ReadJobExecutionWithTasksDto.class
+		final List<ReadTaskExecutionDto> taskExecutions = objectMapper.readValue(
+				taskExecutionsResult.getResponse().getContentAsByteArray(),
+				new TypeReference<List<ReadTaskExecutionDto>>() {}
 		);
 		
 		final List<Object> expectedTaskResult = List.of(Map.of("property", "value"));
@@ -101,7 +102,7 @@ class ResultsControllerIntegrationTest extends BaseIntegrationTest {
 		taskExecutionEventHandler.onTaskResultStored(new TaskResultStoredEvent(
 				readJobDefinitionDto.getId(),
 				readJobExecutionDto.getId(),
-				readJobExecutionWithTasksDto.getTasks().getFirst().getId(),
+				taskExecutions.getFirst().getId(),
 				"/data",
 				"data.json",
 				new StringPayload("a")
@@ -111,7 +112,7 @@ class ResultsControllerIntegrationTest extends BaseIntegrationTest {
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(10))
 				.untilAsserted(() -> mvc.perform(
-						get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks/" + readJobExecutionWithTasksDto.getTasks().getFirst().getId() + "/results")
+						get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks/" + taskExecutions.getFirst().getId() + "/results")
 				).andExpect(status().isOk()));
 	}
 
