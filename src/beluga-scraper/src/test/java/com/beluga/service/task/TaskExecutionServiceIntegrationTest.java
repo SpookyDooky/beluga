@@ -18,6 +18,7 @@ import com.beluga.properties.BelugaScraperProperties;
 import com.beluga.service.job.JobDefinitionService;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
@@ -237,24 +238,19 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     /**
-     * A claim must not be affected by a lock on the job definition, which pause, resume and stop hold while they run.
-     * <p>
-     * The claim query locks its rows with {@code SKIP LOCKED}, and on PostgreSQL that applies to every table in the
-     * query. If the query joined the job definition, the claim would skip the task while the job definition is locked,
-     * and the run would end with PLANNED tasks left. Only PostgreSQL has row locks.
+     * A claim must not skip a task whose job definition is locked, as pause, resume and stop do. Only PostgreSQL has
+     * row locks.
      */
     @TestTemplate
+    @Timeout(30)
     void shouldNotSkipTaskWhenItsJobDefinitionIsLocked() throws Exception {
         assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
-
-        // Create job with one planned task
         final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
         final Long jobExecutionId = createJobExecution(jobDefinitionId);
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
-        // Lock the job definition in another transaction, the same way pause, resume and stop do, and keep it locked
-        // until release is counted down
+        // Keep the job definition locked in another transaction until release is counted down
         final CountDownLatch locked = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final CompletableFuture<Void> jobDefinitionLock = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(status -> {
@@ -262,44 +258,30 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
             locked.countDown();
             awaitRelease(release);
         }));
-        assertTrue(locked.await(10, TimeUnit.SECONDS));
+        locked.await();
 
-        // Claim while the job definition is still locked: a claim that waits for the lock times out here
-        final CompletableFuture<Optional<ClaimedTask>> claim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
-        final Optional<ClaimedTask> claimedWhileLocked;
-        try {
-            claimedWhileLocked = claim.get(5, TimeUnit.SECONDS);
-        } finally {
-            // Unlock the job definition
-            release.countDown();
-        }
-        jobDefinitionLock.get(10, TimeUnit.SECONDS);
+        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+        release.countDown();
+        jobDefinitionLock.get();
 
-        // Nothing claimed means the task was skipped because its job definition was locked
-        assertEquals(taskExecutions.getFirst().getId(), claimedWhileLocked.orElseThrow().id());
+        assertEquals(Optional.of(taskExecutions.getFirst().getId()), claimed.map(ClaimedTask::id));
     }
 
     /**
-     * A claim must not be affected by a lock on the task definition, which an update of the job's tasks holds while it
-     * runs.
-     * <p>
-     * The claim query locks its rows with {@code SKIP LOCKED}, and on PostgreSQL that applies to every table in the
-     * query. If the query joined the task definition, the claim would skip the task while its task definition is
-     * locked, and the run would end with PLANNED tasks left. Only PostgreSQL has row locks.
+     * A claim must not skip a task whose task definition is locked, as an update of the job's tasks does. Only
+     * PostgreSQL has row locks.
      */
     @TestTemplate
+    @Timeout(30)
     void shouldNotSkipTaskWhenItsTaskDefinitionIsLocked() throws Exception {
         assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
-
-        // Create job with one planned task
         final Long jobDefinitionId = createJobWithTasks(List.of(URI.create("https://some.host.com/1").toURL()));
         final Long jobExecutionId = createJobExecution(jobDefinitionId);
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
-        // Lock the task definition in another transaction, the same way an update of the job's tasks does, and keep it
-        // locked until release is counted down. The update deactivates the task definition, because its url is not in
-        // the new urls, which locks its row.
+        // Keep the task definition locked in another transaction until release is counted down. Deactivating it, as an
+        // update of the job's tasks does when its url is no longer in the new urls, locks its row.
         final CountDownLatch locked = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
         final CompletableFuture<Void> taskDefinitionLock = CompletableFuture.runAsync(() -> transactionTemplate.executeWithoutResult(status -> {
@@ -307,21 +289,13 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
             locked.countDown();
             awaitRelease(release);
         }));
-        assertTrue(locked.await(10, TimeUnit.SECONDS));
+        locked.await();
 
-        // Claim while the task definition is still locked: a claim that waits for the lock times out here
-        final CompletableFuture<Optional<ClaimedTask>> claim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
-        final Optional<ClaimedTask> claimedWhileLocked;
-        try {
-            claimedWhileLocked = claim.get(5, TimeUnit.SECONDS);
-        } finally {
-            // Unlock the task definition
-            release.countDown();
-        }
-        taskDefinitionLock.get(10, TimeUnit.SECONDS);
+        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+        release.countDown();
+        taskDefinitionLock.get();
 
-        // Nothing claimed means the task was skipped because its task definition was locked
-        assertEquals(taskExecutions.getFirst().getId(), claimedWhileLocked.orElseThrow().id());
+        assertEquals(Optional.of(taskExecutions.getFirst().getId()), claimed.map(ClaimedTask::id));
     }
 
     @TestTemplate

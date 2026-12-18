@@ -10,9 +10,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
 /**
- * Validates that the user agent file exists and is a readable, UTF-8 encoded regular file that contains at least one user
- * agent. Blank lines are not user agents, therefore a file with only blank lines is invalid. The whole file is decoded, so
- * a file with an invalid byte anywhere is invalid. Null and blank values are considered valid.
+ * Validates that the user agent file is a readable UTF-8 file with at least one user agent.
  */
 public class ValidUserAgentFileValidator implements ConstraintValidator<ValidUserAgentFile, String> {
 

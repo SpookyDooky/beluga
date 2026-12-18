@@ -37,6 +37,8 @@ public class HttpService {
         // server that stops sending the body blocks the read forever. With HttpURLConnection the timeout covers connecting
         // and reading the complete response. jsoup reads this property on every request.
         System.setProperty("jsoup.useHttpClient", "false");
+        // The JDK disables Basic authentication for HTTPS requests tunnelled through a proxy by default, which would
+        // ignore the proxy credentials for HTTPS pages. An empty value enables it again.
         System.setProperty("jdk.http.auth.tunneling.disabledSchemes", "");
     }
 

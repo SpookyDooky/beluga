@@ -51,7 +51,7 @@ public class JitterRateLimiter {
             return false;
         }
 
-        final long acquireMs = (long) ((System.nanoTime() - startNanos) / 1_000_000_000.0);
+        final long acquireMs = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
 
         if (hasJitterRange()) {
             final long jitterMs = ThreadLocalRandom.current().nextLong(minJitterMs, maxJitterMs);
@@ -61,7 +61,7 @@ public class JitterRateLimiter {
         }
 
         if (ThreadLocalRandom.current().nextDouble() <= PROBABILITY_OF_EXTREME_VARIATION) {
-            sleep(acquireMs);
+            return sleepInSteps(acquireMs, permitNeeded);
         }
 
         return true;

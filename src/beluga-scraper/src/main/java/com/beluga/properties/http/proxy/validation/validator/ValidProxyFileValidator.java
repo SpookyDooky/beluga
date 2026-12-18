@@ -13,10 +13,8 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * Validates that the proxy file exists and is a readable, UTF-8 encoded regular file that contains at least one proxy,
- * and that every proxy in it is valid. Blank lines are skipped and whitespace around each line is ignored. Only the
- * first invalid proxy is reported, by its line number, never by its value, because a proxy can contain credentials.
- * Null and blank values are considered valid.
+ * Validates that the proxy file is a readable UTF-8 file with at least one proxy, and that every proxy in it is valid.
+ * An invalid proxy is reported by its line number only, as it can contain credentials.
  */
 public class ValidProxyFileValidator implements ConstraintValidator<ValidProxyFile, String> {
 
