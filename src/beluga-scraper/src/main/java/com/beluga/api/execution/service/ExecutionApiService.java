@@ -1,8 +1,9 @@
 package com.beluga.api.execution.service;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.mapper.ReadJobExecutionMapper;
+import com.beluga.api.execution.mapper.ReadTaskExecutionMapper;
 import com.beluga.execution.model.job.Job;
 import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.execution.service.job.JobExecutorService;
@@ -34,19 +35,22 @@ public class ExecutionApiService {
     private final JobExecutorService jobExecutorService;
     private final TaskExecutionService taskExecutionService;
     private final ReadJobExecutionMapper readJobExecutionMapper;
+    private final ReadTaskExecutionMapper readTaskExecutionMapper;
 
     public ExecutionApiService(final JobDefinitionService jobDefinitionService,
                                final JobExecutionService jobExecutionService,
                                final JobService jobService,
                                final JobExecutorService jobExecutorService,
                                final TaskExecutionService taskExecutionService,
-                               final ReadJobExecutionMapper readJobExecutionMapper) {
+                               final ReadJobExecutionMapper readJobExecutionMapper,
+                               final ReadTaskExecutionMapper readTaskExecutionMapper) {
         this.jobDefinitionService = jobDefinitionService;
         this.jobExecutionService = jobExecutionService;
         this.jobService = jobService;
         this.jobExecutorService = jobExecutorService;
         this.taskExecutionService = taskExecutionService;
         this.readJobExecutionMapper = readJobExecutionMapper;
+        this.readTaskExecutionMapper = readTaskExecutionMapper;
     }
 
     /**
@@ -209,11 +213,19 @@ public class ExecutionApiService {
      * @return empty if execution does not exist.
      */
     @Transactional
-    public Optional<ReadJobExecutionWithTasksDto> getExecution(final Long jobDefinitionId,
+    public ReadJobExecutionDto getExecution(final Long jobDefinitionId,
                                                                final Long jobExecutionId) {
-        jobDefinitionService.getById(jobDefinitionId);
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
+        return readJobExecutionMapper.map(jobExecution);
+    }
 
-        return jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)
-                .map(readJobExecutionMapper::mapWithTasks);
+    @Transactional
+    public List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
+                                                        final Long jobExecutionId) {
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
+        return jobExecution.getTasks()
+                .stream()
+                .map(readTaskExecutionMapper::map)
+                .toList();
     }
 }

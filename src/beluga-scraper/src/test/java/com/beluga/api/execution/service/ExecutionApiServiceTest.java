@@ -1,7 +1,6 @@
 package com.beluga.api.execution.service;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
 import com.beluga.api.execution.mapper.ReadJobExecutionMapper;
 import com.beluga.execution.model.job.Job;
 import com.beluga.execution.model.task.TaskStatus;
@@ -306,23 +305,11 @@ class ExecutionApiServiceTest {
 		final JobExecution jobExecution = mock();
 		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(jobExecution));
 		
-		final ReadJobExecutionWithTasksDto expected = mock();
-		when(readJobExecutionMapper.mapWithTasks(jobExecution)).thenReturn(expected);
+		final ReadJobExecutionDto expected = mock();
+		when(readJobExecutionMapper.map(jobExecution)).thenReturn(expected);
 		
-		final ReadJobExecutionWithTasksDto result = executionApiService.getExecution(jobDefinitionId, jobExecutionId)
-				.get();
+		final ReadJobExecutionDto result = executionApiService.getExecution(jobDefinitionId, jobExecutionId);
 		
 		assertSame(expected, result);
-	}
-	
-	@Test
-	void shouldNotGetExecution() {
-		final Long jobDefinitionId = 123L;
-		final Long jobExecutionId = 123L;
-		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.empty());
-		
-		final Optional<ReadJobExecutionWithTasksDto> result = executionApiService.getExecution(jobDefinitionId, jobExecutionId);
-		
-		assertTrue(result.isEmpty());
 	}
 }

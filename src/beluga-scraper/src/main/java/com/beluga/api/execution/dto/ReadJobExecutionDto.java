@@ -13,7 +13,9 @@ public class ReadJobExecutionDto {
 	private Instant executedAt;
 	@NotNull
 	private JobStatus status;
-	
+	@NotNull
+	private ReadTaskCountsDto taskCounts;
+
 	public Long getId() {
 		return id;
 	}
@@ -37,5 +39,12 @@ public class ReadJobExecutionDto {
 	public void setStatus(final JobStatus status) {
 		this.status = status;
 	}
-	
+
+	public ReadTaskCountsDto getTaskCounts() {
+		return taskCounts;
+	}
+
+	public void setTaskCounts(final ReadTaskCountsDto taskCounts) {
+		this.taskCounts = taskCounts;
+	}
 }

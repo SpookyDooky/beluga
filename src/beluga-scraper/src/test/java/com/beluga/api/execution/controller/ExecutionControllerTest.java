@@ -3,7 +3,6 @@ package com.beluga.api.execution.controller;
 import com.beluga.api.exception.dto.ErrorResponseDto;
 import com.beluga.api.exception.factory.ErrorResponseDtoFactory;
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
 import com.beluga.api.execution.service.ExecutionApiService;
 import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionException;
@@ -168,23 +167,11 @@ class ExecutionControllerTest {
 		final Long jobDefinitionId = 123L;
 		final Long jobExecutionId = 123L;
 		
-		final ReadJobExecutionWithTasksDto expected = mock();
-		when(executionApiService.getExecution(jobDefinitionId, jobExecutionId)).thenReturn(Optional.of(expected));
+		final ReadJobExecutionDto expected = mock();
+		when(executionApiService.getExecution(jobDefinitionId, jobExecutionId)).thenReturn(expected);
 		
-		final ResponseEntity<ReadJobExecutionWithTasksDto> result = executionController.getExecution(jobDefinitionId, jobExecutionId);
+		final ReadJobExecutionDto result = executionController.getExecution(jobDefinitionId, jobExecutionId);
 
-		assertSame(expected, result.getBody());
-	}
-	
-	@Test
-	void shouldGetNotFoundWhenExecutionDoesNotExist() {
-		final Long jobDefinitionId = 123L;
-		final Long jobExecutionId = 123L;
-		when(executionApiService.getExecution(jobDefinitionId, jobExecutionId)).thenReturn(Optional.empty());
-		
-		final ResponseEntity<ReadJobExecutionWithTasksDto> result = executionController.getExecution(jobDefinitionId, jobExecutionId);
-		
-		assertEquals(404, result.getStatusCode().value());
-		
+		assertSame(expected, result);
 	}
 }

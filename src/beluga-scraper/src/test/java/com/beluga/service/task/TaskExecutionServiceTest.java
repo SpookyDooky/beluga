@@ -167,4 +167,15 @@ class TaskExecutionServiceTest {
 
 		assertFalse(taskExecutionService.hasTasksWithStatus(jobExecutionId, statuses));
 	}
+
+	@Test
+	void shouldCountByStatusAndJobExecutionId() {
+		final TaskStatus status = ACTIVE;
+		final Long jobExecutionId = 123L;
+		when(taskExecutionRepository.countByStatusAndJobExecutionId(status, jobExecutionId)).thenReturn(123);
+
+		final int result = taskExecutionService.countByStatusAndJobExecutionId(status, jobExecutionId);
+
+		assertEquals(123, result);
+	}
 }

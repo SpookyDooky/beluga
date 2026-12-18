@@ -153,4 +153,10 @@ public class TaskExecutionService {
                                       final Collection<TaskStatus> statuses) {
         return taskExecutionRepository.existsByJobExecutionIdAndStatusIn(jobExecutionId, statuses);
     }
+
+    @Transactional
+    public int countByStatusAndJobExecutionId(final TaskStatus status,
+                                              final Long jobExecutionId) {
+        return taskExecutionRepository.countByStatusAndJobExecutionId(status, jobExecutionId);
+    }
 }

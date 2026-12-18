@@ -3,7 +3,7 @@ package com.beluga.api.execution.controller;
 import com.beluga.api.exception.dto.ErrorResponseDto;
 import com.beluga.api.exception.factory.ErrorResponseDtoFactory;
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.service.ExecutionApiService;
 import com.beluga.logging.CloseableContext;
 import com.beluga.logging.ContextLogger;
@@ -189,14 +189,26 @@ public class ExecutionController {
      * @return {@link ResponseEntity#noContent()}
      */
     @GetMapping("/executions/{executionId}")
-    public ResponseEntity<ReadJobExecutionWithTasksDto> getExecution(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
-                                                                     @PathVariable("executionId") final Long executionId) {
+    public ReadJobExecutionDto getExecution(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                               @PathVariable("executionId") final Long executionId) {
         try (final CloseableContext ignored = logger.withKeys(Map.of(
                 JOB_ID, jobDefinitionId.toString(),
                 JOB_EXECUTION_ID, executionId.toString()
         ))) {
             logger.info("Retrieving job execution.");
-            return ResponseEntity.of(executionApiService.getExecution(jobDefinitionId, executionId));
+            return executionApiService.getExecution(jobDefinitionId, executionId);
+        }
+    }
+
+    @GetMapping("/executions/{executionId}/tasks")
+    public List<ReadTaskExecutionDto> getTaskExecutions(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                                        @PathVariable("executionId") final Long executionId) {
+        try (final CloseableContext ignored = logger.withKeys(Map.of(
+                JOB_ID, jobDefinitionId.toString(),
+                JOB_EXECUTION_ID, executionId.toString()
+        ))) {
+            logger.info("Retrieving task executions for job.");
+            return null;
         }
     }
 }

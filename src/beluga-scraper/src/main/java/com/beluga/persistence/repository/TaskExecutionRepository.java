@@ -76,4 +76,6 @@ public interface TaskExecutionRepository extends JpaRepository<TaskExecution, Lo
 	)
 	int insertPlannedTasksForActiveTaskDefinitions(@Param("jobExecutionId") Long jobExecutionId,
 	                                               @Param("jobDefinitionId") Long jobDefinitionId);
+
+	int countByStatusAndJobExecutionId(TaskStatus status, Long jobExecutionId);
 }
