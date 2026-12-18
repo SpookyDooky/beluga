@@ -1,0 +1,6 @@
+# Local configuration: copy application.example.yml to application.yml and create urls.txt (see README.md)
+*
+!.gitignore
+!application.example.yml
+!docker-compose.yml
+!README.md
