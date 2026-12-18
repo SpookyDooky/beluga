@@ -3,6 +3,7 @@ package com.beluga.api.execution.controller;
 import com.beluga.api.exception.dto.ErrorResponseDto;
 import com.beluga.api.exception.factory.ErrorResponseDtoFactory;
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.service.ExecutionApiService;
 import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionException;
@@ -171,6 +172,16 @@ class ExecutionControllerTest {
 		when(executionApiService.getExecution(jobDefinitionId, jobExecutionId)).thenReturn(expected);
 		
 		final ReadJobExecutionDto result = executionController.getExecution(jobDefinitionId, jobExecutionId);
+
+		assertSame(expected, result);
+	}
+
+	@Test
+	void shouldGetTaskExecutions() {
+		final List<ReadTaskExecutionDto> expected = List.of();
+		when(executionApiService.getTaskExecutions(1L, 2L)).thenReturn(expected);
+
+		final List<ReadTaskExecutionDto> result = executionController.getTaskExecutions(1L, 2L);
 
 		assertSame(expected, result);
 	}

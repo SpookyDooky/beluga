@@ -1,8 +1,11 @@
 package com.beluga.api.execution.service;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.mapper.ReadJobExecutionMapper;
+import com.beluga.api.execution.mapper.ReadTaskExecutionMapper;
 import com.beluga.execution.model.job.Job;
+import com.beluga.execution.model.task.TaskExecution;
 import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.execution.service.job.JobExecutorService;
 import com.beluga.model.job_definition.JobDefinition;
@@ -49,7 +52,9 @@ class ExecutionApiServiceTest {
 	private TaskExecutionService taskExecutionService;
 	@Mock
 	private ReadJobExecutionMapper readJobExecutionMapper;
-	
+	@Mock
+	private ReadTaskExecutionMapper readTaskExecutionMapper;
+
 	@InjectMocks
 	private ExecutionApiService executionApiService;
 	
@@ -311,5 +316,23 @@ class ExecutionApiServiceTest {
 		final ReadJobExecutionDto result = executionApiService.getExecution(jobDefinitionId, jobExecutionId);
 		
 		assertSame(expected, result);
+	}
+
+	@Test
+	void shouldGetTaskExecutions() {
+		final TaskExecution taskExecution = mock();
+		final JobExecution jobExecution = Instancio.of(JobExecution.class)
+				.set(field(JobExecution::getTasks), List.of(taskExecution))
+				.create();
+
+		when(jobExecutionService.getByIdAndJobDefinitionId(1L, 2L)).thenReturn(jobExecution);
+
+		final ReadTaskExecutionDto readTaskExecutionDto = mock();
+		when(readTaskExecutionMapper.map(taskExecution)).thenReturn(readTaskExecutionDto);
+
+		final List<ReadTaskExecutionDto> taskExecutions = executionApiService.getTaskExecutions(1L, 2L);
+
+		assertEquals(1, taskExecutions.size());
+		assertTrue(taskExecutions.contains(readTaskExecutionDto));
 	}
 }

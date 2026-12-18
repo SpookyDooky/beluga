@@ -208,7 +208,7 @@ public class ExecutionController {
                 JOB_EXECUTION_ID, executionId.toString()
         ))) {
             logger.info("Retrieving task executions for job.");
-            return null;
+            return executionApiService.getTaskExecutions(jobDefinitionId, executionId);
         }
     }
 }
