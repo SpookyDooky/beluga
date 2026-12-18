@@ -11,9 +11,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.util.concurrent.Executor;
 
 /**
- * This config makes sure that there is a custom async thread pool task executor that is used for {@link Async}
- * annotated methods. The custom implementation of {@link CustomAsyncTaskExecutor} makes sure the {@link MDC} is clear
- * for each new task.
+ * Runs {@link Async} methods on a {@link CustomAsyncTaskExecutor}, which clears the {@link MDC} for each task.
  */
 @Configuration
 @EnableAsync

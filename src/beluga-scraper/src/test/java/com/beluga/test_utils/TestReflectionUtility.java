@@ -7,9 +7,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /**
- * This class is used to make it easier to test reflection related things on classes such as
- * testing if an annotation is present on a field/method/class. Besides that it also catches
- * all checked {@link Exception}'s related to reflection to make the developer experience nicer.
+ * Reflection helpers for tests, such as asserting that an annotation is present on a field, method or class. Checked
+ * reflection exceptions are wrapped, so tests don't have to handle them.
  */
 public class TestReflectionUtility {
 	

@@ -10,8 +10,6 @@ import com.beluga.model.result.ResultFile;
 import com.beluga.persistence.repository.TaskExecutionRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Limit;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -95,19 +93,6 @@ public class TaskExecutionService {
     }
 
     /**
-     * Returns all {@link TaskExecution}'s belonging to a {@link JobExecution} as a paginated result.
-     *
-     * @param jobExecution the {@link JobExecution}.
-     * @param pageable     paging data.
-     * @return paginated result containing all {@link TaskExecution}'s.
-     */
-    @Transactional(propagation = MANDATORY)
-    public Page<TaskExecution> findByJobExecutionPaged(final JobExecution jobExecution,
-                                                       final Pageable pageable) {
-        return taskExecutionRepository.findByJobExecution(jobExecution, pageable);
-    }
-
-    /**
      * Creates a PLANNED {@link TaskExecution} for every active {@link TaskDefinition} of a {@link JobDefinition}, with a
      * single insert, so the task definitions are never loaded.
      *
@@ -123,18 +108,17 @@ public class TaskExecutionService {
 
     /**
      * Claims the next PLANNED {@link TaskExecution} of a {@link JobExecution}, in id order, by setting it to ACTIVE.
-     * <p>
-     * The row is locked while it is claimed, and rows locked by another transaction are skipped. A pause or stop that
-     * changes the planned tasks at the same time therefore either reaches the claimed row after the claim, and leaves
-     * the now ACTIVE task alone, or locks it first, and the claim skips it.
      *
      * @param jobExecutionId the id of the {@link JobExecution}.
      * @return the claimed task, empty if the {@link JobExecution} has no unlocked PLANNED tasks left.
      */
     @Transactional
     public Optional<ClaimedTask> claimNextPlannedTask(final Long jobExecutionId) {
-        return taskExecutionRepository.findIdsToClaim(jobExecutionId, PLANNED, Limit.of(1))
-                .stream()
+        return taskExecutionRepository.findAndLockIdsToClaim(
+                        jobExecutionId,
+                        PLANNED,
+                        Limit.of(1)
+                ).stream()
                 .findFirst()
                 .map(id -> {
                     taskExecutionRepository.updateStatusById(id, ACTIVE);

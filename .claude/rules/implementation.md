@@ -53,3 +53,12 @@ Ask before going ahead if:
 ## 6. When you're done
 Say in your summary which existing code you used as the model and anything
 you did differently, with the reason.
+
+## 7. Names over comments
+- Make the method or variable name say what it does (e.g. `findAndLockIdsToClaim`
+  instead of `findIdsToClaim` plus a paragraph explaining the lock).
+- Still write comments: this is an open-source project, and short Javadoc that
+  explains intent, the reason behind a choice or a non-obvious constraint helps
+  new contributors.
+- Keep them short and to the point. Don't restate what the name or the code
+  already says, and don't write long paragraphs.

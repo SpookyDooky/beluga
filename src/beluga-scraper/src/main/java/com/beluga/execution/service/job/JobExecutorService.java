@@ -22,10 +22,8 @@ import java.util.Optional;
  * Runs the {@link Job}'s of {@link JobDefinition}'s. A run claims the PLANNED tasks of its execution from the database one
  * at a time, at the configured rate, and hands each to a {@link Worker}.
  * <p>
- * Pausing or stopping an execution changes the status of its PLANNED tasks in the database, so the run finds no more
- * tasks to claim and ends once the tasks it already handed out have finished. Whether they have finished is read from
- * the database as well: a claimed task is ACTIVE until its worker sets it to COMPLETED or FAILED, so no run state is kept
- * in memory.
+ * Pausing or stopping changes the PLANNED tasks in the database, so the run finds nothing more to claim and ends once
+ * its ACTIVE tasks have finished.
  */
 @Service
 public class JobExecutorService {
