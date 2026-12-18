@@ -86,7 +86,8 @@ calls ([§4.3](#43-execution-event-driven)).
 | `src/beluga-scraper/` | The application module. |
 | `src/logging/` | Small library: `ContextLogger` over Log4j2 plus MDC, auto-configured through `META-INF/spring/...AutoConfiguration.imports`. |
 | `docs/` | User docs (`configuration/*.md`, `operations/` (health checks), `system_guarantees/`) and OpenAPI specs (`api_specs/*.yaml`). Update them when documented behaviour changes. |
-| `compose/docker-compose.yml` | Local MinIO (9000/9001) and PostgreSQL (5432). |
+| `compose/docker-compose.yml` | Local MinIO (9000/9001) and PostgreSQL (5432). The test server (8090) only starts with `--profile test-server`. |
+| `test-server/` | Python HTTP server (standard library only) to run jobs against in manual and load tests: answers any path with a fixed HTML page or a random file from `--directory`, `?delay=` and `?status=` simulate slow or failing sites. `generate_files.py` generates random product pages into the git-ignored `test-server/files/`. Also answers proxied requests (`--proxy-auth` for Basic credentials) and `?redirect=`. Has a `Dockerfile`, used by the `test-server` compose profile. Not used by the automated tests. |
 | `Dockerfile` | Multi-stage build. The runtime image creates `/app/db` and `/app/data`, runs as user `beluga` with `SPRING_PROFILES_ACTIVE=docker`, exposes 8080, and has a `HEALTHCHECK` that curls `/actuator/health`. |
 | `.github/workflows/test.yml` | CI: creates `/app/db`, then runs `mvn verify` (all tests plus lint) from `src/`. |
 | `.claude/` | Agent instructions (`CLAUDE.md`, `rules/`, this file). |
@@ -456,7 +457,8 @@ try (final CloseableContext ignored = logger.with(JOB_EXECUTION_ID, task.getJob(
 | PATCH | `/jobs/{jobDefinitionId}/tasks` | `TaskController#updateTasks(PatchTaskDto)` | `{add:[...], remove:[...]}` |
 | POST | `/jobs/{jobDefinitionId}/executions` | `ExecutionController#start` | **201** with `Location` and the new execution. 409 if the job already has a running execution, 404 if the job is missing. |
 | POST | `/jobs/{jobDefinitionId}/executions/{executionId}/pause` \| `resume` \| `stop` | `ExecutionController` | 204. 409 if the transition isn't allowed, 404 if the job or execution is missing or the execution belongs to another job. |
-| GET | `/jobs/{jobDefinitionId}/executions` \| `/latest` \| `/{executionId}` | `ExecutionController` | List is newest first. `/{executionId}` includes tasks. |
+| GET | `/jobs/{jobDefinitionId}/executions` \| `/latest` \| `/{executionId}` | `ExecutionController` | List is newest first. Every execution includes `taskCounts`, the number of its tasks per status (`ReadTaskCountsDtoMapper`, one count query per status). |
+| GET | `/jobs/{jobDefinitionId}/executions/{executionId}/tasks` | `ExecutionController#getTaskExecutions` | `Page<ReadTaskExecutionDto>`, `?page&size` (required), ordered by id. 404 if the job or execution is missing or the execution belongs to another job. |
 | GET | `/jobs/{jobId}/executions/{executionId}/results?page&size` | `ResultsController` | `Page<TaskResultDto>`, unsorted. |
 | GET | `.../executions/{executionId}/tasks/{taskId}/results` | `ResultsController` | `taskId` = **TaskExecution** id. |
 | GET | `.../tasks/{taskId}/results/files` | `ResultsController` | File metadata. |

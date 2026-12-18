@@ -3,7 +3,7 @@ package com.beluga.api.execution.controller;
 import com.beluga.api.exception.dto.ErrorResponseDto;
 import com.beluga.api.exception.factory.ErrorResponseDtoFactory;
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.service.ExecutionApiService;
 import com.beluga.logging.CloseableContext;
 import com.beluga.logging.ContextLogger;
@@ -13,6 +13,7 @@ import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionExcep
 import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
 import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -21,8 +22,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
-import static com.beluga.logging.ContextKeys.JOB_EXECUTION_ID;
-import static com.beluga.logging.ContextKeys.JOB_ID;
+import static com.beluga.logging.ContextKeys.*;
 import static org.springframework.http.HttpStatus.CONFLICT;
 
 @RestController
@@ -189,14 +189,30 @@ public class ExecutionController {
      * @return {@link ResponseEntity#noContent()}
      */
     @GetMapping("/executions/{executionId}")
-    public ResponseEntity<ReadJobExecutionWithTasksDto> getExecution(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
-                                                                     @PathVariable("executionId") final Long executionId) {
+    public ReadJobExecutionDto getExecution(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                               @PathVariable("executionId") final Long executionId) {
         try (final CloseableContext ignored = logger.withKeys(Map.of(
                 JOB_ID, jobDefinitionId.toString(),
                 JOB_EXECUTION_ID, executionId.toString()
         ))) {
             logger.info("Retrieving job execution.");
-            return ResponseEntity.of(executionApiService.getExecution(jobDefinitionId, executionId));
+            return executionApiService.getExecution(jobDefinitionId, executionId);
+        }
+    }
+
+    @GetMapping("/executions/{executionId}/tasks")
+    public Page<ReadTaskExecutionDto> getTaskExecutions(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                                        @PathVariable("executionId") final Long executionId,
+                                                        @RequestParam("page") final int page,
+                                                        @RequestParam("size") final int pageSize) {
+        try (final CloseableContext ignored = logger.withKeys(Map.of(
+                JOB_ID, jobDefinitionId.toString(),
+                JOB_EXECUTION_ID, executionId.toString(),
+                PAGE, String.valueOf(page),
+                PAGE_SIZE, String.valueOf(pageSize)
+        ))) {
+            logger.info("Retrieving task executions for job.");
+            return executionApiService.getTaskExecutions(jobDefinitionId, executionId, page, pageSize);
         }
     }
 }

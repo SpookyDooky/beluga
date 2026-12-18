@@ -1,9 +1,11 @@
 package com.beluga.api.execution.service;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.mapper.ReadJobExecutionMapper;
+import com.beluga.api.execution.mapper.ReadTaskExecutionMapper;
 import com.beluga.execution.model.job.Job;
+import com.beluga.execution.model.task.TaskExecution;
 import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.execution.service.job.JobExecutorService;
 import com.beluga.model.job_definition.JobDefinition;
@@ -23,6 +25,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -50,12 +56,16 @@ class ExecutionApiServiceTest {
 	private TaskExecutionService taskExecutionService;
 	@Mock
 	private ReadJobExecutionMapper readJobExecutionMapper;
-	
+	@Mock
+	private ReadTaskExecutionMapper readTaskExecutionMapper;
+
 	@InjectMocks
 	private ExecutionApiService executionApiService;
 	
 	@Captor
 	private ArgumentCaptor<TransactionSynchronization> transactionSynchronizationArgumentCaptor;
+	@Captor
+	private ArgumentCaptor<Pageable> pageableArgumentCaptor;
 	
 	@Test
 	void shouldStart() {
@@ -304,25 +314,48 @@ class ExecutionApiServiceTest {
 		final Long jobDefinitionId = 123L;
 		final Long jobExecutionId = 123L;
 		final JobExecution jobExecution = mock();
-		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.of(jobExecution));
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(jobExecution);
 		
-		final ReadJobExecutionWithTasksDto expected = mock();
-		when(readJobExecutionMapper.mapWithTasks(jobExecution)).thenReturn(expected);
+		final ReadJobExecutionDto expected = mock();
+		when(readJobExecutionMapper.map(jobExecution)).thenReturn(expected);
 		
-		final ReadJobExecutionWithTasksDto result = executionApiService.getExecution(jobDefinitionId, jobExecutionId)
-				.get();
+		final ReadJobExecutionDto result = executionApiService.getExecution(jobDefinitionId, jobExecutionId);
 		
 		assertSame(expected, result);
 	}
-	
+
 	@Test
-	void shouldNotGetExecution() {
-		final Long jobDefinitionId = 123L;
-		final Long jobExecutionId = 123L;
-		when(jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(Optional.empty());
-		
-		final Optional<ReadJobExecutionWithTasksDto> result = executionApiService.getExecution(jobDefinitionId, jobExecutionId);
-		
-		assertTrue(result.isEmpty());
+	void shouldGetTaskExecutions() {
+		final Long jobDefinitionId = 1L;
+		final Long jobExecutionId = 2L;
+		final int page = 2;
+		final int pageSize = 10;
+
+		final JobExecution jobExecution = mock();
+		when(jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)).thenReturn(jobExecution);
+
+		final TaskExecution taskExecution = mock();
+		final Page<TaskExecution> taskExecutionPage = new PageImpl<>(List.of(taskExecution));
+		when(taskExecutionService.findByJobExecutionPaged(
+				eq(jobExecution),
+				pageableArgumentCaptor.capture()
+		)).thenReturn(taskExecutionPage);
+
+		final ReadTaskExecutionDto readTaskExecutionDto = mock();
+		when(readTaskExecutionMapper.map(taskExecution)).thenReturn(readTaskExecutionDto);
+
+		final Page<ReadTaskExecutionDto> result = executionApiService.getTaskExecutions(
+				jobDefinitionId,
+				jobExecutionId,
+				page,
+				pageSize
+		);
+
+		assertEquals(List.of(readTaskExecutionDto), result.getContent());
+
+		final Pageable pageable = pageableArgumentCaptor.getValue();
+		assertEquals(page, pageable.getPageNumber());
+		assertEquals(pageSize, pageable.getPageSize());
+		assertEquals(Sort.by("id"), pageable.getSort());
 	}
 }

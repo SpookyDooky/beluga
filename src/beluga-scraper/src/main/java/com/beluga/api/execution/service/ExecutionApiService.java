@@ -1,8 +1,9 @@
 package com.beluga.api.execution.service;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.mapper.ReadJobExecutionMapper;
+import com.beluga.api.execution.mapper.ReadTaskExecutionMapper;
 import com.beluga.execution.model.job.Job;
 import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.execution.service.job.JobExecutorService;
@@ -15,6 +16,9 @@ import com.beluga.service.job.JobDefinitionService;
 import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.job.JobService;
 import com.beluga.service.task.TaskExecutionService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -34,19 +38,22 @@ public class ExecutionApiService {
     private final JobExecutorService jobExecutorService;
     private final TaskExecutionService taskExecutionService;
     private final ReadJobExecutionMapper readJobExecutionMapper;
+    private final ReadTaskExecutionMapper readTaskExecutionMapper;
 
     public ExecutionApiService(final JobDefinitionService jobDefinitionService,
                                final JobExecutionService jobExecutionService,
                                final JobService jobService,
                                final JobExecutorService jobExecutorService,
                                final TaskExecutionService taskExecutionService,
-                               final ReadJobExecutionMapper readJobExecutionMapper) {
+                               final ReadJobExecutionMapper readJobExecutionMapper,
+                               final ReadTaskExecutionMapper readTaskExecutionMapper) {
         this.jobDefinitionService = jobDefinitionService;
         this.jobExecutionService = jobExecutionService;
         this.jobService = jobService;
         this.jobExecutorService = jobExecutorService;
         this.taskExecutionService = taskExecutionService;
         this.readJobExecutionMapper = readJobExecutionMapper;
+        this.readTaskExecutionMapper = readTaskExecutionMapper;
     }
 
     /**
@@ -209,11 +216,32 @@ public class ExecutionApiService {
      * @return empty if execution does not exist.
      */
     @Transactional
-    public Optional<ReadJobExecutionWithTasksDto> getExecution(final Long jobDefinitionId,
+    public ReadJobExecutionDto getExecution(final Long jobDefinitionId,
                                                                final Long jobExecutionId) {
-        jobDefinitionService.getById(jobDefinitionId);
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
+        return readJobExecutionMapper.map(jobExecution);
+    }
 
-        return jobExecutionService.findByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId)
-                .map(readJobExecutionMapper::mapWithTasks);
+    /**
+     * Returns a page of the tasks of a {@link JobExecution}, ordered by id so that the pages don't overlap.
+     *
+     * @param jobDefinitionId id of the {@link JobDefinition}.
+     * @param jobExecutionId  id of the {@link JobExecution}.
+     * @param page            index of the page, starting at 0.
+     * @param pageSize        number of tasks per page.
+     * @return the page of tasks.
+     * @throws JobExecutionNotFoundException in case the {@link JobDefinition} has no {@link JobExecution} with the id.
+     */
+    @Transactional
+    public Page<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
+                                                        final Long jobExecutionId,
+                                                        final int page,
+                                                        final int pageSize) {
+        final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
+
+        return taskExecutionService.findByJobExecutionPaged(
+                jobExecution,
+                PageRequest.of(page, pageSize, Sort.by("id"))
+        ).map(readTaskExecutionMapper::map);
     }
 }

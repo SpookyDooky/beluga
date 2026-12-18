@@ -1,11 +1,11 @@
 package com.beluga.api.execution.controller;
 
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
 import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.job.dto.base.BaseExecutionConfigurationDto;
 import com.beluga.api.job.dto.read.ReadJobDefinitionDto;
 import com.beluga.api.job.dto.write.WriteJobDefinitionDto;
+import com.beluga.api.task.dto.ReadTaskDefinitionDto;
 import com.beluga.api.task.dto.UpdateTaskDto;
 import com.beluga.execution.model.task.TaskStatus;
 import com.beluga.integration_test.BaseIntegrationTest;
@@ -21,6 +21,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URL;
@@ -61,6 +62,10 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 	 */
 	private static final double FAST_TASKS_PER_SECOND = 2;
 	private static final int NUMBER_OF_TASKS_OF_FAST_JOB = 10;
+	/**
+	 * Large enough that one page holds all tasks of the jobs in these tests.
+	 */
+	private static final int TASK_PAGE_SIZE = 100;
 
 	@MockitoBean(answers = RETURNS_DEEP_STUBS)
 	private FileSystemResultDataStoreProvider fileSystemResultDataStoreProvider;
@@ -141,18 +146,28 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		return readJobDefinitionDto;
 	}
 
-	ReadJobExecutionWithTasksDto getExecution(final Long jobDefinitionId,
-	                                          final Long jobExecutionId) throws Exception {
-		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId))
+	List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
+	                                             final Long jobExecutionId) throws Exception {
+		return getTaskExecutions(jobDefinitionId, jobExecutionId, 0, TASK_PAGE_SIZE);
+	}
+
+	List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
+	                                             final Long jobExecutionId,
+	                                             final int page,
+	                                             final int size) throws Exception {
+		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId + "/tasks?page=" + page + "&size=" + size))
 				.andExpect(status().isOk())
 				.andReturn();
 
-		return objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobExecutionWithTasksDto.class);
+		return objectMapper.convertValue(
+				objectMapper.readTree(result.getResponse().getContentAsByteArray()).get("content"),
+				new TypeReference<List<ReadTaskExecutionDto>>() {}
+		);
 	}
 
-	long countTasksWithStatus(final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto,
+	long countTasksWithStatus(final List<ReadTaskExecutionDto> taskExecutions,
 	                          final TaskStatus status) {
-		return readJobExecutionWithTasksDto.getTasks().stream()
+		return taskExecutions.stream()
 				.map(ReadTaskExecutionDto::getStatus)
 				.filter(taskStatus -> taskStatus == status)
 				.count();
@@ -237,8 +252,8 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 				.andExpect(status().isNoContent());
 
 		// Verify all tasks have STOPPED as status
-		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
-		assertEquals(readJobExecutionWithTasksDto.getTasks().size(), countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.STOPPED));
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertEquals(taskExecutions.size(), countTasksWithStatus(taskExecutions, TaskStatus.STOPPED));
 	}
 
 	@TestTemplate
@@ -279,8 +294,8 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 						.andExpect(jsonPath("$.status").value("PAUSED")));
 
 		// Verify all tasks have been paused
-		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
-		assertEquals(readJobExecutionWithTasksDto.getTasks().size(), countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED));
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertEquals(taskExecutions.size(), countTasksWithStatus(taskExecutions, TaskStatus.PAUSED));
 	}
 
 	@TestTemplate
@@ -292,7 +307,7 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		// Wait until at least one task has completed
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
-				.until(() -> countTasksWithStatus(getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId()), TaskStatus.COMPLETED) > 0);
+				.until(() -> countTasksWithStatus(getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId()), TaskStatus.COMPLETED) > 0);
 
 		// Pause execution
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
@@ -305,11 +320,11 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 						.andExpect(jsonPath("$.status").value("PAUSED")));
 
 		// Verify that the tasks that are completed plus the tasks that are paused are equal to the total task count
-		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
-		assertTrue(countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED) > 0);
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertTrue(countTasksWithStatus(taskExecutions, TaskStatus.PAUSED) > 0);
 		assertEquals(
 				NUMBER_OF_TASKS_OF_FAST_JOB,
-				countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.COMPLETED) + countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.PAUSED)
+				countTasksWithStatus(taskExecutions, TaskStatus.COMPLETED) + countTasksWithStatus(taskExecutions, TaskStatus.PAUSED)
 		);
 	}
 
@@ -399,7 +414,7 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 
 		Awaitility.await()
 				.atMost(Duration.ofSeconds(15))
-				.until(() -> countTasksWithStatus(getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId()), TaskStatus.COMPLETED) > 0);
+				.until(() -> countTasksWithStatus(getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId()), TaskStatus.COMPLETED) > 0);
 
 		mvc.perform(post("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/pause"))
 				.andExpect(status().isNoContent());
@@ -417,11 +432,11 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId()))
 						.andExpect(jsonPath("$.status").value("COMPLETED")));
 
-		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
-		assertEquals(NUMBER_OF_TASKS_OF_FAST_JOB, countTasksWithStatus(readJobExecutionWithTasksDto, TaskStatus.COMPLETED));
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+		assertEquals(NUMBER_OF_TASKS_OF_FAST_JOB, countTasksWithStatus(taskExecutions, TaskStatus.COMPLETED));
 
 		// Startup recovery may also run executions left in the database by other tests, so only this job's urls count.
-		final List<String> taskUrls = readJobExecutionWithTasksDto.getTasks().stream()
+		final List<String> taskUrls = taskExecutions.stream()
 				.map(readTaskExecutionDto -> readTaskExecutionDto.getUrl().toExternalForm())
 				.sorted()
 				.toList();
@@ -520,5 +535,82 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 
 		mvc.perform(get("/jobs/" + otherJob.getId() + "/executions/" + readJobExecutionDto.getId()))
 				.andExpect(status().isNotFound());
+	}
+
+	@TestTemplate
+	void shouldGetTaskExecutions() throws Exception {
+		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		final MvcResult taskDefinitionsResult = mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/tasks"))
+				.andExpect(status().isOk())
+				.andReturn();
+		final List<ReadTaskDefinitionDto> taskDefinitions = objectMapper.readValue(
+				taskDefinitionsResult.getResponse().getContentAsByteArray(),
+				new TypeReference<List<ReadTaskDefinitionDto>>() {}
+		);
+
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
+
+		// One task execution for every task of the job
+		assertEquals(
+				taskDefinitions.stream().map(taskDefinition -> taskDefinition.getUrl().toString()).sorted().toList(),
+				taskExecutions.stream().map(taskExecution -> taskExecution.getUrl().toString()).sorted().toList()
+		);
+	}
+
+	@TestTemplate
+	void shouldGet404ForRetrievingTaskExecutionsOfNonExistingJob() throws Exception {
+		mvc.perform(get("/jobs/12345678/executions/321/tasks?page=0&size=" + TASK_PAGE_SIZE))
+				.andExpect(status().isNotFound());
+	}
+
+	@TestTemplate
+	void shouldGet404ForRetrievingTaskExecutionsOfNonExistingExecution() throws Exception {
+		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
+
+		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/321/tasks?page=0&size=" + TASK_PAGE_SIZE))
+				.andExpect(status().isNotFound());
+	}
+
+	@TestTemplate
+	void shouldGet404ForRetrievingTaskExecutionsOfExecutionOfAnotherJob() throws Exception {
+		final ReadJobDefinitionDto jobWithExecution = createJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(jobWithExecution.getId());
+		final ReadJobDefinitionDto otherJob = createJob();
+
+		mvc.perform(get("/jobs/" + otherJob.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks?page=0&size=" + TASK_PAGE_SIZE))
+				.andExpect(status().isNotFound());
+	}
+
+	@TestTemplate
+	void shouldGetTaskExecutionsPerPage() throws Exception {
+		final ReadJobDefinitionDto readJobDefinitionDto = createFastJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks?page=0&size=4"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(NUMBER_OF_TASKS_OF_FAST_JOB))
+				.andExpect(jsonPath("$.totalPages").value(3))
+				.andExpect(jsonPath("$.content.length()").value(4));
+
+		final List<ReadTaskExecutionDto> firstPage = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId(), 0, 4);
+		final List<ReadTaskExecutionDto> secondPage = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId(), 1, 4);
+		final List<ReadTaskExecutionDto> lastPage = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId(), 2, 4);
+
+		// Together the pages hold every task once, ordered by id
+		final List<Long> taskExecutionIds = new ArrayList<>();
+		firstPage.forEach(taskExecution -> taskExecutionIds.add(taskExecution.getId()));
+		secondPage.forEach(taskExecution -> taskExecutionIds.add(taskExecution.getId()));
+		lastPage.forEach(taskExecution -> taskExecutionIds.add(taskExecution.getId()));
+		assertEquals(2, lastPage.size());
+		assertEquals(NUMBER_OF_TASKS_OF_FAST_JOB, taskExecutionIds.size());
+		assertEquals(taskExecutionIds.stream().distinct().sorted().toList(), taskExecutionIds);
+	}
+
+	@TestTemplate
+	void shouldGet400ForRetrievingTaskExecutionsWithoutPage() throws Exception {
+		mvc.perform(get("/jobs/123/executions/321/tasks"))
+				.andExpect(status().isBadRequest());
 	}
 }

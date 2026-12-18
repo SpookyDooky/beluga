@@ -7,6 +7,8 @@ import com.beluga.model.job_definition.JobExecution;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -24,6 +26,8 @@ public interface TaskExecutionRepository extends JpaRepository<TaskExecution, Lo
 	 * Lock timeout that makes Hibernate skip rows locked by another transaction ({@code LockOptions.SKIP_LOCKED}).
 	 */
 	String SKIP_LOCKED_LOCK_TIMEOUT = "-2";
+
+	Page<TaskExecution> findByJobExecution(JobExecution jobExecution, Pageable pageable);
 
 	/**
 	 * Finds the ids of the first {@link TaskExecution}'s of a {@link JobExecution} with a status, by id, up to the limit,
@@ -76,4 +80,6 @@ public interface TaskExecutionRepository extends JpaRepository<TaskExecution, Lo
 	)
 	int insertPlannedTasksForActiveTaskDefinitions(@Param("jobExecutionId") Long jobExecutionId,
 	                                               @Param("jobDefinitionId") Long jobDefinitionId);
+
+	int countByStatusAndJobExecutionId(TaskStatus status, Long jobExecutionId);
 }

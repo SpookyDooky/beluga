@@ -3,7 +3,7 @@ package com.beluga.api.execution.controller;
 import com.beluga.api.exception.dto.ErrorResponseDto;
 import com.beluga.api.exception.factory.ErrorResponseDtoFactory;
 import com.beluga.api.execution.dto.ReadJobExecutionDto;
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
+import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.execution.service.ExecutionApiService;
 import com.beluga.logging.ContextLogger;
 import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionException;
@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -168,23 +169,26 @@ class ExecutionControllerTest {
 		final Long jobDefinitionId = 123L;
 		final Long jobExecutionId = 123L;
 		
-		final ReadJobExecutionWithTasksDto expected = mock();
-		when(executionApiService.getExecution(jobDefinitionId, jobExecutionId)).thenReturn(Optional.of(expected));
+		final ReadJobExecutionDto expected = mock();
+		when(executionApiService.getExecution(jobDefinitionId, jobExecutionId)).thenReturn(expected);
 		
-		final ResponseEntity<ReadJobExecutionWithTasksDto> result = executionController.getExecution(jobDefinitionId, jobExecutionId);
+		final ReadJobExecutionDto result = executionController.getExecution(jobDefinitionId, jobExecutionId);
 
-		assertSame(expected, result.getBody());
+		assertSame(expected, result);
 	}
-	
+
 	@Test
-	void shouldGetNotFoundWhenExecutionDoesNotExist() {
-		final Long jobDefinitionId = 123L;
-		final Long jobExecutionId = 123L;
-		when(executionApiService.getExecution(jobDefinitionId, jobExecutionId)).thenReturn(Optional.empty());
-		
-		final ResponseEntity<ReadJobExecutionWithTasksDto> result = executionController.getExecution(jobDefinitionId, jobExecutionId);
-		
-		assertEquals(404, result.getStatusCode().value());
-		
+	void shouldGetTaskExecutions() {
+		final Long jobDefinitionId = 1L;
+		final Long jobExecutionId = 2L;
+		final int page = 0;
+		final int pageSize = 1;
+
+		final Page<ReadTaskExecutionDto> expected = mock();
+		when(executionApiService.getTaskExecutions(jobDefinitionId, jobExecutionId, page, pageSize)).thenReturn(expected);
+
+		final Page<ReadTaskExecutionDto> result = executionController.getTaskExecutions(jobDefinitionId, jobExecutionId, page, pageSize);
+
+		assertSame(expected, result);
 	}
 }

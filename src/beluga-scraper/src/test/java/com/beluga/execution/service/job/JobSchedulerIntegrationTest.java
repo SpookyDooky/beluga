@@ -1,6 +1,5 @@
 package com.beluga.execution.service.job;
 
-import com.beluga.api.execution.dto.ReadJobExecutionWithTasksDto;
 import com.beluga.api.execution.dto.ReadTaskExecutionDto;
 import com.beluga.api.job.dto.base.BaseExecutionConfigurationDto;
 import com.beluga.api.job.dto.read.ReadJobDefinitionDto;
@@ -29,6 +28,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URL;
@@ -96,11 +96,11 @@ class JobSchedulerIntegrationTest extends BaseIntegrationTest {
 				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + jobExecutionId))
 						.andExpect(jsonPath("$.status").value("COMPLETED")));
 
-		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), jobExecutionId);
-		assertEquals(Map.of(TaskStatus.COMPLETED, 3L), countTasksByStatus(readJobExecutionWithTasksDto));
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), jobExecutionId);
+		assertEquals(Map.of(TaskStatus.COMPLETED, 3L), countTasksByStatus(taskExecutions));
 		// Only the task that was cut off and the planned task run. Startup recovery may also run executions left in the
 		// database by other tests, so only this job's urls count.
-		final List<String> taskUrls = readJobExecutionWithTasksDto.getTasks().stream()
+		final List<String> taskUrls = taskExecutions.stream()
 				.map(readTaskExecutionDto -> readTaskExecutionDto.getUrl().toExternalForm())
 				.toList();
 		final ArgumentCaptor<URL> urlArgumentCaptor = ArgumentCaptor.forClass(URL.class);
@@ -129,8 +129,8 @@ class JobSchedulerIntegrationTest extends BaseIntegrationTest {
 				.untilAsserted(() -> mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + jobExecutionId))
 						.andExpect(jsonPath("$.status").value("PAUSED")));
 
-		final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto = getExecution(readJobDefinitionDto.getId(), jobExecutionId);
-		assertEquals(Map.of(TaskStatus.COMPLETED, 1L, TaskStatus.PAUSED, 2L), countTasksByStatus(readJobExecutionWithTasksDto));
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), jobExecutionId);
+		assertEquals(Map.of(TaskStatus.COMPLETED, 1L, TaskStatus.PAUSED, 2L), countTasksByStatus(taskExecutions));
 	}
 
 	ReadJobDefinitionDto createJob(final int numberOfTasks) throws Exception {
@@ -180,17 +180,21 @@ class JobSchedulerIntegrationTest extends BaseIntegrationTest {
 		});
 	}
 
-	ReadJobExecutionWithTasksDto getExecution(final Long jobDefinitionId,
-	                                          final Long jobExecutionId) throws Exception {
-		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId))
+	List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
+	                                             final Long jobExecutionId) throws Exception {
+		// One page holds all tasks of the jobs in these tests
+		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId + "/tasks?page=0&size=100"))
 				.andExpect(status().isOk())
 				.andReturn();
 
-		return objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobExecutionWithTasksDto.class);
+		return objectMapper.convertValue(
+				objectMapper.readTree(result.getResponse().getContentAsByteArray()).get("content"),
+				new TypeReference<List<ReadTaskExecutionDto>>() {}
+		);
 	}
 
-	Map<TaskStatus, Long> countTasksByStatus(final ReadJobExecutionWithTasksDto readJobExecutionWithTasksDto) {
-		return readJobExecutionWithTasksDto.getTasks().stream()
+	Map<TaskStatus, Long> countTasksByStatus(final List<ReadTaskExecutionDto> taskExecutions) {
+		return taskExecutions.stream()
 				.collect(Collectors.groupingBy(ReadTaskExecutionDto::getStatus, Collectors.counting()));
 	}
 }

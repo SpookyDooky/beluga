@@ -3,6 +3,7 @@ package com.beluga.service.task;
 import com.beluga.execution.model.task.ClaimedTask;
 import com.beluga.execution.model.task.TaskExecution;
 import com.beluga.execution.model.task.TaskStatus;
+import com.beluga.model.job_definition.JobExecution;
 import com.beluga.model.result.ResultFile;
 import com.beluga.persistence.repository.TaskExecutionRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -13,6 +14,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 import java.util.Optional;
@@ -166,5 +169,28 @@ class TaskExecutionServiceTest {
 		when(taskExecutionRepository.existsByJobExecutionIdAndStatusIn(jobExecutionId, statuses)).thenReturn(false);
 
 		assertFalse(taskExecutionService.hasTasksWithStatus(jobExecutionId, statuses));
+	}
+
+	@Test
+	void shouldCountByStatusAndJobExecutionId() {
+		final TaskStatus status = ACTIVE;
+		final Long jobExecutionId = 123L;
+		when(taskExecutionRepository.countByStatusAndJobExecutionId(status, jobExecutionId)).thenReturn(123);
+
+		final int result = taskExecutionService.countByStatusAndJobExecutionId(status, jobExecutionId);
+
+		assertEquals(123, result);
+	}
+
+	@Test
+	void shouldFindByJobExecutionPaged() {
+		final JobExecution jobExecution = mock();
+		final Pageable pageable = mock();
+		final Page<TaskExecution> taskExecutionPage = mock();
+		when(taskExecutionRepository.findByJobExecution(jobExecution, pageable)).thenReturn(taskExecutionPage);
+
+		final Page<TaskExecution> result = taskExecutionService.findByJobExecutionPaged(jobExecution, pageable);
+
+		assertSame(taskExecutionPage, result);
 	}
 }
