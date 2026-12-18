@@ -86,11 +86,11 @@ class ResultsControllerIntegrationTest extends BaseIntegrationTest {
 		
 		// Retrieve the tasks of the job execution
 		final MvcResult taskExecutionsResult = mvc.perform(
-				get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks")
+				get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks?page=0&size=1")
 		).andReturn();
 		
-		final List<ReadTaskExecutionDto> taskExecutions = objectMapper.readValue(
-				taskExecutionsResult.getResponse().getContentAsByteArray(),
+		final List<ReadTaskExecutionDto> taskExecutions = objectMapper.convertValue(
+				objectMapper.readTree(taskExecutionsResult.getResponse().getContentAsByteArray()).get("content"),
 				new TypeReference<List<ReadTaskExecutionDto>>() {}
 		);
 		

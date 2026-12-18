@@ -182,11 +182,15 @@ class JobSchedulerIntegrationTest extends BaseIntegrationTest {
 
 	List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
 	                                             final Long jobExecutionId) throws Exception {
-		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId + "/tasks"))
+		// One page holds all tasks of the jobs in these tests
+		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId + "/tasks?page=0&size=100"))
 				.andExpect(status().isOk())
 				.andReturn();
 
-		return objectMapper.readValue(result.getResponse().getContentAsByteArray(), new TypeReference<List<ReadTaskExecutionDto>>() {});
+		return objectMapper.convertValue(
+				objectMapper.readTree(result.getResponse().getContentAsByteArray()).get("content"),
+				new TypeReference<List<ReadTaskExecutionDto>>() {}
+		);
 	}
 
 	Map<TaskStatus, Long> countTasksByStatus(final List<ReadTaskExecutionDto> taskExecutions) {

@@ -62,6 +62,10 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 	 */
 	private static final double FAST_TASKS_PER_SECOND = 2;
 	private static final int NUMBER_OF_TASKS_OF_FAST_JOB = 10;
+	/**
+	 * Large enough that one page holds all tasks of the jobs in these tests.
+	 */
+	private static final int TASK_PAGE_SIZE = 100;
 
 	@MockitoBean(answers = RETURNS_DEEP_STUBS)
 	private FileSystemResultDataStoreProvider fileSystemResultDataStoreProvider;
@@ -144,11 +148,21 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 
 	List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
 	                                             final Long jobExecutionId) throws Exception {
-		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId + "/tasks"))
+		return getTaskExecutions(jobDefinitionId, jobExecutionId, 0, TASK_PAGE_SIZE);
+	}
+
+	List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
+	                                             final Long jobExecutionId,
+	                                             final int page,
+	                                             final int size) throws Exception {
+		final MvcResult result = mvc.perform(get("/jobs/" + jobDefinitionId + "/executions/" + jobExecutionId + "/tasks?page=" + page + "&size=" + size))
 				.andExpect(status().isOk())
 				.andReturn();
 
-		return objectMapper.readValue(result.getResponse().getContentAsByteArray(), new TypeReference<List<ReadTaskExecutionDto>>() {});
+		return objectMapper.convertValue(
+				objectMapper.readTree(result.getResponse().getContentAsByteArray()).get("content"),
+				new TypeReference<List<ReadTaskExecutionDto>>() {}
+		);
 	}
 
 	long countTasksWithStatus(final List<ReadTaskExecutionDto> taskExecutions,
@@ -536,13 +550,7 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 				new TypeReference<List<ReadTaskDefinitionDto>>() {}
 		);
 
-		final MvcResult taskExecutionsResult = mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks"))
-				.andExpect(status().isOk())
-				.andReturn();
-		final List<ReadTaskExecutionDto> taskExecutions = objectMapper.readValue(
-				taskExecutionsResult.getResponse().getContentAsByteArray(),
-				new TypeReference<List<ReadTaskExecutionDto>>() {}
-		);
+		final List<ReadTaskExecutionDto> taskExecutions = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId());
 
 		// One task execution for every task of the job
 		assertEquals(
@@ -553,7 +561,7 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 
 	@TestTemplate
 	void shouldGet404ForRetrievingTaskExecutionsOfNonExistingJob() throws Exception {
-		mvc.perform(get("/jobs/12345678/executions/321/tasks"))
+		mvc.perform(get("/jobs/12345678/executions/321/tasks?page=0&size=" + TASK_PAGE_SIZE))
 				.andExpect(status().isNotFound());
 	}
 
@@ -561,7 +569,7 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 	void shouldGet404ForRetrievingTaskExecutionsOfNonExistingExecution() throws Exception {
 		final ReadJobDefinitionDto readJobDefinitionDto = createJob();
 
-		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/321/tasks"))
+		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/321/tasks?page=0&size=" + TASK_PAGE_SIZE))
 				.andExpect(status().isNotFound());
 	}
 
@@ -571,7 +579,38 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 		final ReadJobExecutionDto readJobExecutionDto = startExecution(jobWithExecution.getId());
 		final ReadJobDefinitionDto otherJob = createJob();
 
-		mvc.perform(get("/jobs/" + otherJob.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks"))
+		mvc.perform(get("/jobs/" + otherJob.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks?page=0&size=" + TASK_PAGE_SIZE))
 				.andExpect(status().isNotFound());
+	}
+
+	@TestTemplate
+	void shouldGetTaskExecutionsPerPage() throws Exception {
+		final ReadJobDefinitionDto readJobDefinitionDto = createFastJob();
+		final ReadJobExecutionDto readJobExecutionDto = startExecution(readJobDefinitionDto.getId());
+
+		mvc.perform(get("/jobs/" + readJobDefinitionDto.getId() + "/executions/" + readJobExecutionDto.getId() + "/tasks?page=0&size=4"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(NUMBER_OF_TASKS_OF_FAST_JOB))
+				.andExpect(jsonPath("$.totalPages").value(3))
+				.andExpect(jsonPath("$.content.length()").value(4));
+
+		final List<ReadTaskExecutionDto> firstPage = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId(), 0, 4);
+		final List<ReadTaskExecutionDto> secondPage = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId(), 1, 4);
+		final List<ReadTaskExecutionDto> lastPage = getTaskExecutions(readJobDefinitionDto.getId(), readJobExecutionDto.getId(), 2, 4);
+
+		// Together the pages hold every task once, ordered by id
+		final List<Long> taskExecutionIds = new ArrayList<>();
+		firstPage.forEach(taskExecution -> taskExecutionIds.add(taskExecution.getId()));
+		secondPage.forEach(taskExecution -> taskExecutionIds.add(taskExecution.getId()));
+		lastPage.forEach(taskExecution -> taskExecutionIds.add(taskExecution.getId()));
+		assertEquals(2, lastPage.size());
+		assertEquals(NUMBER_OF_TASKS_OF_FAST_JOB, taskExecutionIds.size());
+		assertEquals(taskExecutionIds.stream().distinct().sorted().toList(), taskExecutionIds);
+	}
+
+	@TestTemplate
+	void shouldGet400ForRetrievingTaskExecutionsWithoutPage() throws Exception {
+		mvc.perform(get("/jobs/123/executions/321/tasks"))
+				.andExpect(status().isBadRequest());
 	}
 }

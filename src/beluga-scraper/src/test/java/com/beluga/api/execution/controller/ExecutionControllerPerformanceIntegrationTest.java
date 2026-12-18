@@ -53,9 +53,9 @@ public class ExecutionControllerPerformanceIntegrationTest extends BaseIntegrati
 		mvc.perform(post("/jobs/" + jobDefinition.getId() + "/executions/" + jobExecution.getId() + "/pause"))
 				.andExpect(status().isNoContent());
 
-		mvc.perform(get("/jobs/" + jobDefinition.getId() + "/executions/" + jobExecution.getId() + "/tasks"))
+		mvc.perform(get("/jobs/" + jobDefinition.getId() + "/executions/" + jobExecution.getId() + "/tasks?page=0&size=1"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.length()").value(NUMBER_OF_TASKS));
+				.andExpect(jsonPath("$.totalElements").value(NUMBER_OF_TASKS));
 	}
 
 	ReadJobDefinitionDto createJob() throws Exception {

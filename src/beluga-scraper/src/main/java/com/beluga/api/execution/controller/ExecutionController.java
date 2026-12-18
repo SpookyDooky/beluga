@@ -13,6 +13,7 @@ import com.beluga.model.job_definition.exception.InvalidJobStatusTransitionExcep
 import com.beluga.model.job_definition.exception.JobExecutionNotFoundException;
 import com.beluga.service.exception.JobAlreadyRunningException;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
@@ -21,8 +22,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
-import static com.beluga.logging.ContextKeys.JOB_EXECUTION_ID;
-import static com.beluga.logging.ContextKeys.JOB_ID;
+import static com.beluga.logging.ContextKeys.*;
 import static org.springframework.http.HttpStatus.CONFLICT;
 
 @RestController
@@ -201,14 +201,18 @@ public class ExecutionController {
     }
 
     @GetMapping("/executions/{executionId}/tasks")
-    public List<ReadTaskExecutionDto> getTaskExecutions(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
-                                                        @PathVariable("executionId") final Long executionId) {
+    public Page<ReadTaskExecutionDto> getTaskExecutions(@PathVariable("jobDefinitionId") final Long jobDefinitionId,
+                                                        @PathVariable("executionId") final Long executionId,
+                                                        @RequestParam("page") final int page,
+                                                        @RequestParam("size") final int pageSize) {
         try (final CloseableContext ignored = logger.withKeys(Map.of(
                 JOB_ID, jobDefinitionId.toString(),
-                JOB_EXECUTION_ID, executionId.toString()
+                JOB_EXECUTION_ID, executionId.toString(),
+                PAGE, String.valueOf(page),
+                PAGE_SIZE, String.valueOf(pageSize)
         ))) {
             logger.info("Retrieving task executions for job.");
-            return executionApiService.getTaskExecutions(jobDefinitionId, executionId);
+            return executionApiService.getTaskExecutions(jobDefinitionId, executionId, page, pageSize);
         }
     }
 }

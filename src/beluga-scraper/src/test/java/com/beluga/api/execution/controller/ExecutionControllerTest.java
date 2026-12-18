@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -178,10 +179,15 @@ class ExecutionControllerTest {
 
 	@Test
 	void shouldGetTaskExecutions() {
-		final List<ReadTaskExecutionDto> expected = List.of();
-		when(executionApiService.getTaskExecutions(1L, 2L)).thenReturn(expected);
+		final Long jobDefinitionId = 1L;
+		final Long jobExecutionId = 2L;
+		final int page = 0;
+		final int pageSize = 1;
 
-		final List<ReadTaskExecutionDto> result = executionController.getTaskExecutions(1L, 2L);
+		final Page<ReadTaskExecutionDto> expected = mock();
+		when(executionApiService.getTaskExecutions(jobDefinitionId, jobExecutionId, page, pageSize)).thenReturn(expected);
+
+		final Page<ReadTaskExecutionDto> result = executionController.getTaskExecutions(jobDefinitionId, jobExecutionId, page, pageSize);
 
 		assertSame(expected, result);
 	}

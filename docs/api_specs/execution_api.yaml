@@ -94,7 +94,7 @@ paths:
           example: 321
         description: Id of the job execution
     get:
-      description: Returns all details of a job execution including tasks
+      description: Returns a job execution, with the number of its tasks in each status.
       tags:
         - Execution
       responses:
@@ -103,9 +103,56 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ReadExecutionWithTasksDto"
+                $ref: "#/components/schemas/ReadExecutionDto"
         404:
-          description: Job or execution was not found
+          description: Job or execution was not found, or the execution belongs to another job
+
+  /jobs/{jobId}/executions/{executionId}/tasks:
+    parameters:
+      - in: path
+        name: jobId
+        required: true
+        schema:
+          type: integer
+          example: 123
+        description: Id of the job
+      - in: path
+        name: executionId
+        required: true
+        schema:
+          type: integer
+          example: 321
+        description: Id of the job execution
+    get:
+      description: Returns a page of the tasks of a job execution with their status, ordered by id.
+      tags:
+        - Execution
+      parameters:
+        - in: query
+          name: page
+          required: true
+          schema:
+            type: integer
+            example: 0
+          description: Page index, starting at 0
+        - in: query
+          name: size
+          required: true
+          schema:
+            type: integer
+            example: 100
+          description: Page size
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedTaskExecutions"
+        400:
+          description: The page or size parameter is missing or invalid
+        404:
+          description: Job or execution was not found, or the execution belongs to another job
 
   /jobs/{jobId}/executions/{executionId}/pause:
     parameters:
@@ -228,22 +275,136 @@ components:
             - STOPPED
             - ACTIVE
             - COMPLETED
+        taskCounts:
+          $ref: "#/components/schemas/TaskCountsDto"
       required:
         - id
         - executedAt
         - status
+        - taskCounts
 
-    ReadExecutionWithTasksDto:
+    TaskCountsDto:
       type: object
-      allOf:
-        - $ref: "#/components/schemas/ReadExecutionDto"
+      description: The number of tasks of the execution in each status.
       properties:
-        tasks:
+        planned:
+          type: integer
+          example: 1200
+        active:
+          type: integer
+          example: 4
+        completed:
+          type: integer
+          example: 3780
+        failed:
+          type: integer
+          example: 16
+        paused:
+          type: integer
+          example: 0
+        stopped:
+          type: integer
+          example: 0
+      required:
+        - planned
+        - active
+        - completed
+        - failed
+        - paused
+        - stopped
+
+    PaginatedTaskExecutions:
+      type: object
+      properties:
+        content:
           type: array
           items:
             $ref: "#/components/schemas/ReadTaskDto"
+        pageable:
+          $ref: "#/components/schemas/Pageable"
+        totalPages:
+          type: integer
+          example: 10
+        totalElements:
+          type: integer
+          example: 500
+        last:
+          type: boolean
+          example: false
+        size:
+          type: integer
+          example: 50
+        number:
+          type: integer
+          example: 1
+        sort:
+          $ref: "#/components/schemas/Sort"
+        numberOfElements:
+          type: integer
+          example: 50
+        first:
+          type: boolean
+          example: false
+        empty:
+          type: boolean
+          example: false
       required:
-        - tasks
+        - content
+        - pageable
+        - totalPages
+        - totalElements
+        - last
+        - size
+        - number
+        - sort
+        - numberOfElements
+        - first
+        - empty
+
+    Pageable:
+      type: object
+      properties:
+        sort:
+          $ref: "#/components/schemas/Sort"
+        pageNumber:
+          type: integer
+          example: 0
+        pageSize:
+          type: integer
+          example: 50
+        offset:
+          type: integer
+          example: 0
+        paged:
+          type: boolean
+          example: true
+        unpaged:
+          type: boolean
+          example: false
+      required:
+        - sort
+        - pageNumber
+        - pageSize
+        - offset
+        - paged
+        - unpaged
+
+    Sort:
+      type: object
+      properties:
+        sorted:
+          type: boolean
+          example: true
+        unsorted:
+          type: boolean
+          example: false
+        empty:
+          type: boolean
+          example: false
+      required:
+        - sorted
+        - unsorted
+        - empty
 
     ReadTaskDto:
       type: object

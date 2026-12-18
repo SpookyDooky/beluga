@@ -10,6 +10,8 @@ import com.beluga.model.result.ResultFile;
 import com.beluga.persistence.repository.TaskExecutionRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -152,6 +154,19 @@ public class TaskExecutionService {
     public boolean hasTasksWithStatus(final Long jobExecutionId,
                                       final Collection<TaskStatus> statuses) {
         return taskExecutionRepository.existsByJobExecutionIdAndStatusIn(jobExecutionId, statuses);
+    }
+
+    /**
+     * Returns a page of the {@link TaskExecution}'s of a {@link JobExecution}.
+     *
+     * @param jobExecution the {@link JobExecution}.
+     * @param pageable     the page to return.
+     * @return the page of {@link TaskExecution}'s.
+     */
+    @Transactional(propagation = MANDATORY)
+    public Page<TaskExecution> findByJobExecutionPaged(final JobExecution jobExecution,
+                                                       final Pageable pageable) {
+        return taskExecutionRepository.findByJobExecution(jobExecution, pageable);
     }
 
     @Transactional

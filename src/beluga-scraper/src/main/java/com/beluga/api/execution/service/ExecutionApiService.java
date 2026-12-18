@@ -16,6 +16,9 @@ import com.beluga.service.job.JobDefinitionService;
 import com.beluga.service.job.JobExecutionService;
 import com.beluga.service.job.JobService;
 import com.beluga.service.task.TaskExecutionService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -219,13 +222,26 @@ public class ExecutionApiService {
         return readJobExecutionMapper.map(jobExecution);
     }
 
+    /**
+     * Returns a page of the tasks of a {@link JobExecution}, ordered by id so that the pages don't overlap.
+     *
+     * @param jobDefinitionId id of the {@link JobDefinition}.
+     * @param jobExecutionId  id of the {@link JobExecution}.
+     * @param page            index of the page, starting at 0.
+     * @param pageSize        number of tasks per page.
+     * @return the page of tasks.
+     * @throws JobExecutionNotFoundException in case the {@link JobDefinition} has no {@link JobExecution} with the id.
+     */
     @Transactional
-    public List<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
-                                                        final Long jobExecutionId) {
+    public Page<ReadTaskExecutionDto> getTaskExecutions(final Long jobDefinitionId,
+                                                        final Long jobExecutionId,
+                                                        final int page,
+                                                        final int pageSize) {
         final JobExecution jobExecution = jobExecutionService.getByIdAndJobDefinitionId(jobExecutionId, jobDefinitionId);
-        return jobExecution.getTasks()
-                .stream()
-                .map(readTaskExecutionMapper::map)
-                .toList();
+
+        return taskExecutionService.findByJobExecutionPaged(
+                jobExecution,
+                PageRequest.of(page, pageSize, Sort.by("id"))
+        ).map(readTaskExecutionMapper::map);
     }
 }
