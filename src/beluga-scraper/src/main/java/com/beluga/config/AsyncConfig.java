@@ -21,7 +21,7 @@ public class AsyncConfig {
 	public Executor taskExecutor() {
 		final ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
 
-		executor.setCorePoolSize(256);
+		executor.setCorePoolSize(512);
 		executor.setQueueCapacity(0);
 		executor.setThreadNamePrefix("async-executor-");
 		executor.initialize();

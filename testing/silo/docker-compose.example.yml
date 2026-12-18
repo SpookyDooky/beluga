@@ -1,0 +1,27 @@
+name: beluga-silo
+
+services:
+  silo:
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    ports:
+      - "${SILO_PORT:-9000}:9000"
+      - "${SILO_CONSOLE_PORT:-9001}:9001" # Website
+    environment:
+      MINIO_ROOT_USER: user
+      MINIO_ROOT_PASSWORD: password
+    # Kept in memory, so every start begins without buckets or results
+    tmpfs:
+      - /data
+    command: server /data --console-address ":9001"
+
+  # Creates the bucket for Beluga's results on every start, because the data doesn't survive a restart
+  create-bucket:
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
+    depends_on:
+      - silo
+    entrypoint:
+      - sh
+      - -c
+      - |
+        until mc alias set local http://silo:9000 user password >/dev/null 2>&1; do sleep 1; done
+        mc mb --ignore-existing local/beluga-results

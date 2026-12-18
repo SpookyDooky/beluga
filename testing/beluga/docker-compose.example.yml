@@ -1,0 +1,26 @@
+# Runs Beluga, built from this repository, against the test server.
+name: beluga-testing
+include:
+  - ../test-server/docker-compose.yml
+
+services:
+  beluga:
+    container_name: beluga-test
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    depends_on:
+      - test-server
+    ports:
+      - "${BELUGA_PORT:-8091}:8080"
+    environment:
+      BELUGA_CONFIGURATION_FILE: /app/config/application.yml
+    volumes:
+      - ./application.yml:/app/config/application.yml:ro
+      - ./urls.txt:/app/config/urls.txt:ro
+      - beluga-db:/app/db
+      - beluga-data:/app/data
+
+volumes:
+  beluga-db:
+  beluga-data:

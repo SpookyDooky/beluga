@@ -40,3 +40,4 @@ compose/data
 compose/config
 compose/postgres-data
 graphify-out
+testing/test-server/files/

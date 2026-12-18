@@ -1,0 +1,48 @@
+# Configuration for testing Beluga against the test server, see README.md
+beluga:
+  http:
+    timeout: 10s
+  jobs:
+    - name: test-server-products
+      url:
+        url-file: /app/config/urls.txt
+      execution:
+        tasks-per-second: 10
+      scraping:
+        item-selector: div.product
+        store-source: false
+        data-points:
+          - text:
+              selector: h1.product-name
+              field: name
+          - text:
+              selector: p.description
+              field: description
+          - attribute:
+              selector: span.price
+              attribute: content
+              field: price.amount
+          - attribute:
+              selector: span.price
+              attribute: data-currency
+              field: price.currency
+          - attribute:
+              selector: span.stock
+              attribute: data-in-stock
+              field: in_stock
+          - attribute:
+              selector: a.product-link
+              attribute: href
+              field: link
+          - html:
+              selector: ul.tags
+              field: tags_html
+          - description-list:
+              selector: dl.specs
+              data-points:
+                - dt-value: Color
+                  field: specs.color
+                - dt-value: Weight
+                  field: specs.weight
+                - dt-value: Rating
+                  field: specs.rating
