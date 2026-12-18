@@ -5,6 +5,7 @@ include:
 
 services:
   beluga:
+    container_name: beluga-test
     build:
       context: ../..
       dockerfile: Dockerfile
