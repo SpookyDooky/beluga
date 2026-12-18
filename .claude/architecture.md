@@ -265,7 +265,7 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 
 - `JobDefinitionRepository`: `existsByName`, `deleteByName`.
 - `JobExecutionRepository`: `findByStatusIn`.
-- `TaskExecutionRepository`: `findByJobExecution(Pageable)`, `findByJobExecutionAndStatusIn`.
+- `TaskExecutionRepository`: `findByJobExecutionAndStatusIn`.
 - `ResultFileRepository`: `findByTaskExecutionAndKey`, `findByTaskExecution_JobExecutionAndKey(Pageable)`.
 - `TaskDefinitionRepository`: four **native** queries over `task_definition`, covering active-URL lookup and
   deactivation.

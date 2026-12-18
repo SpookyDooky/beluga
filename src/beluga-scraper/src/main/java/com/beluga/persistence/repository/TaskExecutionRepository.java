@@ -7,8 +7,6 @@ import com.beluga.model.job_definition.JobExecution;
 import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Limit;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -27,16 +25,9 @@ public interface TaskExecutionRepository extends JpaRepository<TaskExecution, Lo
 	 */
 	String SKIP_LOCKED_LOCK_TIMEOUT = "-2";
 
-	Page<TaskExecution> findByJobExecution(JobExecution jobExecution, Pageable pageable);
-
 	/**
 	 * Finds the ids of the first {@link TaskExecution}'s of a {@link JobExecution} with a status, by id, up to the limit,
-	 * and locks their rows ({@code SELECT ... FOR NO KEY UPDATE SKIP LOCKED} on PostgreSQL). Rows locked by another
-	 * claim or by a running pause/stop update are skipped instead of waited for. SQLite has no row locks but runs every
-	 * transaction one at a time.
-	 * <p>
-	 * Selects only from {@code task_execution}: PostgreSQL locks the rows of every table in the query, so a join here
-	 * would also lock the task definitions.
+	 * and locks their rows. No joins: PostgreSQL would lock the joined rows too.
 	 */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = SKIP_LOCKED_LOCK_TIMEOUT))
@@ -45,9 +36,9 @@ public interface TaskExecutionRepository extends JpaRepository<TaskExecution, Lo
 			where taskExecution.jobExecution.id = :jobExecutionId and taskExecution.status = :status
 			order by taskExecution.id
 			""")
-	List<Long> findIdsToClaim(@Param("jobExecutionId") Long jobExecutionId,
-	                          @Param("status") TaskStatus status,
-	                          Limit limit);
+	List<Long> findAndLockIdsToClaim(@Param("jobExecutionId") Long jobExecutionId,
+	                                 @Param("status") TaskStatus status,
+	                                 Limit limit);
 
 	/**
 	 * Finds a {@link TaskExecution} as a {@link ClaimedTask}, so none of the eagerly fetched associations are loaded.

@@ -120,15 +120,8 @@ public class JobDefinitionService {
     }
 
     /**
-     * Decides the status of a {@link JobExecution} once a run has ended, meaning it has no PLANNED or ACTIVE tasks left.
-     * This is decided under the row lock, so a pause or stop that was still committing when the run ended is taken into
-     * account.
-     * <ul>
-     *     <li>ACTIVE: COMPLETED.</li>
-     *     <li>PAUSING: PAUSED when it has PAUSED tasks. Without them all its tasks are done, as it was paused right as its
-     *     last tasks finished, so there is nothing left to pause and it is COMPLETED.</li>
-     *     <li>Any other status is left alone, for example when the execution was stopped while its last tasks finished.</li>
-     * </ul>
+     * Decides the status of a {@link JobExecution} once its run has ended. Decided under the job definition lock, so a
+     * pause or stop that was still committing is taken into account.
      *
      * @param jobDefinitionId the {@link JobDefinition} the {@link JobExecution} belongs to.
      * @param jobExecutionId  the id of the {@link JobExecution}.
