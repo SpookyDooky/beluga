@@ -128,8 +128,11 @@ itself aren't counted, rate limited or delayed. Restart the server to start coun
 ## Docker
 
 ```
+cp docker-compose.example.yml docker-compose.yml
 docker compose up --build
 ```
+
+`docker-compose.yml` is git-ignored, so you can change it for your own testing; the example is what's committed.
 
 The image generates the product pages when it's built and serves them on port 8090 (`TEST_SERVER_PORT=8091` to change
 it). Change `command` in `docker-compose.yml` to pass other options.

@@ -3,9 +3,12 @@
 Builds Beluga from this repository and runs it in Docker next to the [test server](../test-server), so a change can be
 tried end to end without installing anything but Docker.
 
-`application.yml` and `urls.txt` are git-ignored, so you can change them freely. Create them once:
+The files you run with are git-ignored, so you can change them for your own testing. Create them once from the
+examples:
 
 ```
+cp docker-compose.example.yml docker-compose.yml
+cp ../test-server/docker-compose.example.yml ../test-server/docker-compose.yml
 cp application.example.yml application.yml
 for i in $(seq 1 500); do echo "http://test-server:8090/product/$i"; done > urls.txt
 ```
@@ -16,7 +19,8 @@ Then start Beluga and the test server:
 docker compose up --build
 ```
 
-Both files have to exist before the first start: Docker creates an empty directory in place of a missing file.
+`application.yml` and `urls.txt` have to exist before the first start: Docker creates an empty directory in place of
+a missing file.
 
 - Beluga listens on port 8080 and the test server on 8090. Set `BELUGA_PORT` or `TEST_SERVER_PORT` to use other
   ports, for example `BELUGA_PORT=18080 docker compose up --build`.

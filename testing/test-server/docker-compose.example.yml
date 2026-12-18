@@ -1,8 +1,12 @@
 name: test-server
 services:
   test-server:
+    container_name: test-server
     build: .
     ports:
       - "${TEST_SERVER_PORT:-8090}:8090"
     # Add options such as --latency 50-500, --rate-limit 20, --error-rate 0.05 or --verbose
-    command: ["--directory", "files"]
+    command: [
+      "--directory", "files",
+      "--latency", "50-500",
+    ]
