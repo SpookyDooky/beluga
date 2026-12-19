@@ -144,6 +144,44 @@ class TaskExecutionServiceTest {
 	}
 
 	@Test
+	void shouldClaimNextPlannedTasks() {
+		final Long jobExecutionId = 123L;
+		final List<ClaimedTask> claimedTasks = Instancio.ofList(ClaimedTask.class)
+				.size(3)
+				.create();
+		final List<Long> ids = claimedTasks.stream()
+				.map(ClaimedTask::id)
+				.toList();
+
+		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(5))).thenReturn(ids);
+		when(taskExecutionRepository.findClaimedTasksByIdInOrderById(ids)).thenReturn(claimedTasks);
+
+		final List<ClaimedTask> result = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 5);
+
+		assertSame(claimedTasks, result);
+		verify(taskExecutionRepository).updateStatusByIdIn(ids, ACTIVE);
+	}
+
+	@Test
+	void shouldNotClaimTasksWhenNoPlannedTaskIsLeft() {
+		final Long jobExecutionId = 123L;
+		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(5))).thenReturn(List.of());
+
+		final List<ClaimedTask> result = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 5);
+
+		assertTrue(result.isEmpty());
+		verify(taskExecutionRepository, never()).updateStatusByIdIn(any(), any());
+		verify(taskExecutionRepository, never()).findClaimedTasksByIdInOrderById(any());
+	}
+
+	@Test
+	void shouldThrowIllegalArgumentExceptionWhenMaxTasksIsLessThanOne() {
+		assertThrows(IllegalArgumentException.class, () -> taskExecutionService.claimNextPlannedTasks(123L, 0));
+
+		verifyNoInteractions(taskExecutionRepository);
+	}
+
+	@Test
 	void shouldSetStatusByJobExecutionId() {
 		final Long jobExecutionId = 123L;
 		final List<TaskStatus> currentStatuses = List.of(PLANNED);
