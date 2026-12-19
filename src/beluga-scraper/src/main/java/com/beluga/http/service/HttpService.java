@@ -75,7 +75,7 @@ public class HttpService {
                 ContextKeys.URL, url.toString(),
                 HTTP_METHOD, httpMethod.name()
         ))) {
-            logger.info("Executing HTTP request.");
+            logger.debug("Executing HTTP request.");
 
             final ProxyConfiguration proxyConfiguration = proxyProvider.getProxy();
             final Connection connection = Jsoup.connect(url.toString())

@@ -9,6 +9,7 @@ import com.beluga.execution.model.task.extraction_configuration.html.HtmlExtract
 import com.beluga.execution.model.task.extraction_configuration.text.TextExtractionConfiguration;
 import com.beluga.http.model.HttpResult;
 import com.beluga.http.service.HttpService;
+import com.beluga.logging.ContextLogger;
 import com.beluga.scraping.model.ScrapingResult;
 import org.instancio.Instancio;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,8 @@ class ScrapingServiceTest {
         }
     }
 
+    @Mock
+    private ContextLogger logger;
     @Mock
     private HttpService httpService;
 

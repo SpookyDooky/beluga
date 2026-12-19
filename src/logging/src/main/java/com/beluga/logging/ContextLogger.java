@@ -80,4 +80,8 @@ public class ContextLogger {
     public void trace(final String message) {
         logger.trace(message);
     }
+
+    public void debug(final String message) {
+        logger.debug(message);
+    }
 }

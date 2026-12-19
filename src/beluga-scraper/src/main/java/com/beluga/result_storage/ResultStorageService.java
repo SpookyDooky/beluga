@@ -42,7 +42,7 @@ public class ResultStorageService {
     @Async
     public void onTaskResultEvent(final TaskResultEvent event) {
         try (final CloseableContext ignored = logger.with(event)) {
-            logger.info("Saving task result.");
+            logger.debug("Saving task result.");
 
             final String namespace = namespaceFactory.create(event);
             final String resourceIdentifier = namespace + "/" + event.getKey();

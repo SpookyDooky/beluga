@@ -37,7 +37,7 @@ public class ActivityLoggingService {
 	@EventListener
 	@Transactional
 	public void onActivityEvent(final ActivityEvent event) {
-		logger.info("Received new activity.");
+		logger.debug("Received new activity.");
 		final ActivityLog activityLog = activityLogMapper.map(event.getActivity());
 		
 		repository.save(activityLog);
