@@ -36,7 +36,7 @@ Beluga is a general-purpose web scraping engine: a Spring Boot 4.1 / Java 21 ser
 - **Starting a job** creates an *execution*. Every active task URL is fetched and parsed with jsoup at a rate-limited pace, and the
   configured data points are extracted from each item on the page.
 - **Results** (`data.json` and `source.html` per task) are written to the file system or S3-compatible storage.
-- **Run state**: task statuses live in the database. A run claims its tasks from there one at a time and ends when the
+- **Run state**: task statuses live in the database. A run claims its tasks from there in batches and ends when the
   execution has no ACTIVE task left. Only the run's configuration snapshot lives in memory, and execution runs in a
   **single instance**.
 - **Configuration and history** (definitions, executions, result file index, activity log) live in SQLite or PostgreSQL.
@@ -225,7 +225,7 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 | Job → PAUSING / STOPPED | `ExecutionApiService.pause/stop` |
 | Job PAUSING → PAUSED | `JobEventHandler#onJobRunEndedEvent` → `JobDefinitionService.finishJobExecutionRun`, when the execution is PAUSING and has PAUSED tasks. Decided under the job definition lock, so a pause that was still committing when the run ended is seen. At startup, `JobScheduler` moves PAUSING executions to PAUSED. |
 | Job PAUSED → ACTIVE | `ExecutionApiService.resume` (only from PAUSED, even though PLANNED → ACTIVE is a valid transition) |
-| Task PLANNED → ACTIVE (claimed) | `JobExecutorService` → `TaskExecutionService.claimNextPlannedTask` |
+| Task PLANNED → ACTIVE (claimed) | `JobExecutorService` → `TaskExecutionService.claimNextPlannedTasks` |
 | Task → ACTIVE (+ `executedAt`) / COMPLETED / FAILED | `TaskExecutionEventHandler` |
 | Task PLANNED → PAUSED | `ExecutionApiService.pause` (one update query) |
 | Task PLANNED / PAUSED → STOPPED | `ExecutionApiService.stop` (one update query) |
@@ -239,7 +239,7 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 - `JobController` and `TaskController` put `@Transactional` on handler methods. `ExecutionController` and
   `ResultsController` rely on transactional services.
 - Many read helpers use `propagation = MANDATORY`, so they **must** be called inside a transaction. This includes
-  `JobDefinitionService.getById/findById`, most of `TaskExecutionService` (not `claimNextPlannedTask` and `hasTasksWithStatus`, which run in their own transaction), `ResultFileService.*`, `JobService.createJob`
+  `JobDefinitionService.getById/findById`, most of `TaskExecutionService` (not `claimNextPlannedTasks` and `hasTasksWithStatus`, which run in their own transaction), `ResultFileService.*`, `JobService.createJob`
   and `TaskResultDtoMapper.map`.
 - Exactly one `transactionManager` bean exists, from whichever backend config is active.
 
@@ -564,7 +564,7 @@ save leaves the job deleted.
 | --- | --- | --- |
 | 1 | `JobExecutorService.execute(Job)` (`@Async`), called after the commit that created, resumed or recovered the execution ([§4.2](#42-request-flows-before-the-executor)). | async (holds one pool thread for the whole job) |
 | 2 | Publishes `JobStartedEvent` → `JobEventHandler` sets the execution to ACTIVE if it is still PLANNED. | same, synchronous |
-| 3 | Creates a `JitterRateLimiter(tasksPerSecond)`. Then, in a loop: `acquire(…)`, which ends early when the execution has no PLANNED task left (see [§4.5](#45-concurrency-and-in-memory-state)), in which case the loop ends; then `TaskExecutionService.claimNextPlannedTask` claims the execution's unlocked PLANNED task with the lowest id in its own transaction (an id-only `SELECT … FOR NO KEY UPDATE SKIP LOCKED`, an update to ACTIVE, and a select of its URL into a `ClaimedTask`, so no entities are loaded). If there is none, the loop ends. Otherwise it builds the `Task` from the `Job`'s snapshot and the `ClaimedTask` (`TaskMapper`), and calls `Worker.execute(task)`. | same |
+| 3 | Creates a `JitterRateLimiter(tasksPerSecond)` and picks a batch size of about a tenth of a second of tasks (`ceil(tasksPerSecond / 10)`, between 1 and 250). Then, in a loop: `acquire(…)`, which ends early when the run has no claimed task left and the execution has no PLANNED task left (see [§4.5](#45-concurrency-and-in-memory-state)), in which case the loop ends. Only after the wait, when its claimed tasks are used up, `TaskExecutionService.claimNextPlannedTasks` claims the execution's unlocked PLANNED tasks with the lowest ids, up to the batch size, in its own transaction (an id-only `SELECT … FOR NO KEY UPDATE SKIP LOCKED`, one update to ACTIVE, and one select of their URLs into `ClaimedTask`s, so no entities are loaded). If there are none, the loop ends. Otherwise it builds the `Task` for the next claimed task from the `Job`'s snapshot (`TaskMapper`), and calls `Worker.execute(task)`. Claiming after the wait means a pause or stop during a long wait never leaves a claimed task undispatched. | same |
 | 4 | `Worker.execute` (`@Async`) establishes the MDC, then publishes `TaskStartedEvent` → `TaskExecutionEventHandler#onTaskStarted` (ACTIVE plus `executedAt`), and an `ActivityEvent(TaskStartedActivity)`. | async worker; status update is synchronous and transactional |
 | 5 | `ScrapingService.scrape` → `HttpService` (publishes `RequestActivity`). | worker |
 | 6 | Publishes `TaskResultEvent` for `data.json` and, when `storeSource` is on, for `source.html` → `ResultStorageService` (`@Async`) → provider → `TaskResultStoredEvent` → `TaskExecutionEventHandler#onTaskResultStored` (`@Async`) inserts a `ResultFile`. | async |
@@ -583,7 +583,9 @@ save leaves the job deleted.
 **Pause / stop / resume**
 
 - **Pause:** `ExecutionApiService.pause` sets the execution to PAUSING and its PLANNED tasks to PAUSED with one update
-  query. In-flight tasks finish normally. The dispatch loop's next claim finds no PLANNED task and the loop ends; once
+  query. In-flight tasks finish normally. Tasks the run has claimed but not dispatched yet are ACTIVE, so they are still
+  dispatched: the pause takes effect at most one batch (about a tenth of a second) later. The dispatch loop's next claim
+  finds no PLANNED task and the loop ends; once
   the in-flight tasks have finished, `finishJobExecutionRun` moves the execution from PAUSING to PAUSED. A run that is
   waiting for the rate limiter notices the pause within about a second, even at a low rate, so an execution stays
   PAUSING only while its in-flight tasks run. A claim that races the pause either locked its row first, and the
@@ -632,7 +634,8 @@ Which tasks are left, running, paused or stopped is only kept in the database.
   - The average rate stays about `tasksPerSecond`; only the phase shifts **(inferred)**.
   - The dispatch loop calls `acquire(permitNeeded)`. Waits longer than one second, for the permit or the jitter, are
     split into one-second steps, and between steps it asks `permitNeeded`, which checks with an `exists` query whether
-    the execution still has a PLANNED task. If not, the wait ends early and the loop ends. At one task per second or
+    the execution still has a PLANNED task. It only asks while the run has no claimed task left, since claimed tasks are
+    ACTIVE and must be dispatched. If not, the wait ends early and the loop ends. At one task per second or
     more no wait is longer than a step, so the check never runs.
 - **Shutdown:** not handled. There is no `@PreDestroy`, `SmartLifecycle` or `ContextClosedEvent`. In-flight runs are
   lost, and recovery happens on the next startup through `JobScheduler`.
@@ -663,7 +666,7 @@ These look odd but are deliberate. **Don't "fix" them** without discussing it fi
 - **Start, resume and startup recovery run the job `afterCommit`.** The run claims its tasks from the database, so it
   must only start once the task rows (and status changes) are committed. Nothing is put in memory before that, so a
   rollback needs no clean-up.
-- **Claiming relies on a row lock.** `claimNextPlannedTask` locks the claimed row (`SELECT … FOR NO KEY UPDATE SKIP
+- **Claiming relies on a row lock.** `claimNextPlannedTasks` locks the claimed rows (`SELECT … FOR NO KEY UPDATE SKIP
   LOCKED` on PostgreSQL) in its own transaction, so a claim and a pause or stop update on the same execution never both
   take a task. Rows locked by an uncommitted pause or stop are skipped, so the claim can come back empty while PLANNED
   rows still exist; the run then ends, and `finishJobExecutionRun` waits on the job definition lock for that pause or

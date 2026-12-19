@@ -15,18 +15,25 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
+import java.util.Deque;
+import java.util.LinkedList;
 import java.util.List;
-import java.util.Optional;
 
 /**
- * Runs the {@link Job}'s of {@link JobDefinition}'s. A run claims the PLANNED tasks of its execution from the database one
- * at a time, at the configured rate, and hands each to a {@link Worker}.
+ * Runs the {@link Job}'s of {@link JobDefinition}'s. A run claims the PLANNED tasks of its execution from the database in
+ * batches of about a tenth of a second of its rate, and hands them one by one to a {@link Worker} at the configured rate.
  * <p>
  * Pausing or stopping changes the PLANNED tasks in the database, so the run finds nothing more to claim and ends once
- * its ACTIVE tasks have finished.
+ * its ACTIVE tasks have finished. Tasks already claimed are still dispatched, so a pause or stop takes effect at most one
+ * batch later.
  */
 @Service
 public class JobExecutorService {
+
+    private static final int MIN_BATCH_SIZE = 1;
+    private static final int MAX_BATCH_SIZE = 250;
+
+    private static final double SECONDS_OF_TASKS_PER_CLAIM = 0.1;
 
     private final ContextLogger logger;
     private final ApplicationEventPublisher eventPublisher;
@@ -61,27 +68,46 @@ public class JobExecutorService {
         eventPublisher.publishEvent(new JobStartedEvent(job.getJobDefinitionId(), job.getId()));
 
         final JitterRateLimiter jitterRateLimiter = new JitterRateLimiter(job.getExecutionConfiguration().getTasksPerSecond());
-        dispatchTasks(job, jitterRateLimiter);
+        dispatchTasks(
+                job,
+                jitterRateLimiter,
+                calculateBatchSize(job.getExecutionConfiguration().getTasksPerSecond())
+        );
         waitForAllTasksToFinish(job.getId());
 
         eventPublisher.publishEvent(new JobRunEndedEvent(job.getJobDefinitionId(), job.getId()));
     }
 
+    private int calculateBatchSize(final double rate) {
+        final long tasksPerClaim = (long) Math.ceil(rate * SECONDS_OF_TASKS_PER_CLAIM);
+        return Math.clamp(tasksPerClaim, MIN_BATCH_SIZE, MAX_BATCH_SIZE);
+    }
+
     private void dispatchTasks(final Job job,
-                               final JitterRateLimiter rateLimiter) {
+                               final JitterRateLimiter rateLimiter,
+                               final int batchSize) {
+        final Deque<ClaimedTask> claimedTasks = new LinkedList<>();
+
         while (true) {
-            // At a low rate the wait between claims is long. It ends early once a pause or stop has left no PLANNED task,
-            // so the run ends without waiting out the rest of the interval.
-            if (!rateLimiter.acquire(() -> hasPlannedTasks(job.getId()))) {
+            // At a low rate the wait for a permit is long. With no claimed task left, it ends early once a pause or stop
+            // has left no PLANNED task. Claimed tasks are ACTIVE, so they are always dispatched.
+            if (!rateLimiter.acquire(() -> !claimedTasks.isEmpty() || hasPlannedTasks(job.getId()))) {
                 return;
             }
 
-            final Optional<ClaimedTask> claimedTaskOptional = taskExecutionService.claimNextPlannedTask(job.getId());
-            if (claimedTaskOptional.isEmpty()) {
-                return;
+            // Claim only after the wait, so a pause or stop during the wait never leaves a claimed task behind
+            if (claimedTasks.isEmpty()) {
+                claimedTasks.addAll(taskExecutionService.claimNextPlannedTasks(
+                        job.getId(),
+                        batchSize
+                ));
+
+                if (claimedTasks.isEmpty()) {
+                    return;
+                }
             }
 
-            worker.execute(taskMapper.map(job, claimedTaskOptional.get()));
+            worker.execute(taskMapper.map(job, claimedTasks.removeFirst()));
         }
     }
 

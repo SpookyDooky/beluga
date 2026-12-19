@@ -119,31 +119,6 @@ class TaskExecutionServiceTest {
 	}
 
 	@Test
-	void shouldClaimNextPlannedTask() {
-		final Long jobExecutionId = 123L;
-		final ClaimedTask claimedTask = Instancio.create(ClaimedTask.class);
-		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(1))).thenReturn(List.of(claimedTask.id()));
-		when(taskExecutionRepository.findClaimedTaskById(claimedTask.id())).thenReturn(claimedTask);
-
-		final ClaimedTask result = taskExecutionService.claimNextPlannedTask(jobExecutionId)
-				.get();
-
-		assertSame(claimedTask, result);
-		verify(taskExecutionRepository).updateStatusById(claimedTask.id(), ACTIVE);
-	}
-
-	@Test
-	void shouldNotClaimTaskWhenNoPlannedTaskIsLeft() {
-		final Long jobExecutionId = 123L;
-		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(1))).thenReturn(List.of());
-
-		final Optional<ClaimedTask> result = taskExecutionService.claimNextPlannedTask(jobExecutionId);
-
-		assertTrue(result.isEmpty());
-		verify(taskExecutionRepository, never()).updateStatusById(any(), any());
-	}
-
-	@Test
 	void shouldClaimNextPlannedTasks() {
 		final Long jobExecutionId = 123L;
 		final List<ClaimedTask> claimedTasks = Instancio.ofList(ClaimedTask.class)

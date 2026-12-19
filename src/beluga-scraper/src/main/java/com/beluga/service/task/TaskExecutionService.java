@@ -109,26 +109,6 @@ public class TaskExecutionService {
     }
 
     /**
-     * Claims the next PLANNED {@link TaskExecution} of a {@link JobExecution}, in id order, by setting it to ACTIVE.
-     *
-     * @param jobExecutionId the id of the {@link JobExecution}.
-     * @return the claimed task, empty if the {@link JobExecution} has no unlocked PLANNED tasks left.
-     */
-    @Transactional
-    public Optional<ClaimedTask> claimNextPlannedTask(final Long jobExecutionId) {
-        return taskExecutionRepository.findAndLockIdsToClaim(
-                        jobExecutionId,
-                        PLANNED,
-                        Limit.of(1)
-                ).stream()
-                .findFirst()
-                .map(id -> {
-                    taskExecutionRepository.updateStatusById(id, ACTIVE);
-                    return taskExecutionRepository.findClaimedTaskById(id);
-                });
-    }
-
-    /**
      * Claims up to {@code maxTasks} PLANNED {@link TaskExecution}'s of a {@link JobExecution}, in id order, by setting
      * them to ACTIVE, in a single transaction.
      *
