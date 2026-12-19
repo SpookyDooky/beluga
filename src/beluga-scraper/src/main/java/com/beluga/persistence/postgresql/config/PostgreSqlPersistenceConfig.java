@@ -42,7 +42,7 @@ public class PostgreSqlPersistenceConfig {
 		dataSource.setUsername(properties.getUsername());
 		dataSource.setPassword(properties.getPassword());
 		dataSource.setDriverClassName("org.postgresql.Driver");
-		
+
 		return dataSource;
 	}
 	
