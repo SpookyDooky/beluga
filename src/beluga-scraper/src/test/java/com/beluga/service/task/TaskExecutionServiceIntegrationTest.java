@@ -31,7 +31,6 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -105,68 +104,44 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
     }
 
     @TestTemplate
-    void shouldClaimPlannedTasksInIdOrder() throws Exception {
+    void shouldClaimUpToMaxPlannedTasksInIdOrder() throws Exception {
         final Long jobDefinitionId = createJobWithTasks(List.of(
                 URI.create("https://some.host.com/1").toURL(),
                 URI.create("https://some.host.com/2").toURL(),
                 URI.create("https://some.host.com/3").toURL()
         ));
-
         final Long jobExecutionId = createJobExecution(jobDefinitionId);
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
-        final ClaimedTask first = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
-        final ClaimedTask second = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
-        final ClaimedTask third = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
-
-        assertEquals(taskExecutions.get(0).getId(), first.id());
-        assertEquals(taskExecutions.get(1).getId(), second.id());
-        assertEquals(taskExecutions.get(2).getId(), third.id());
-        assertEquals(taskExecutions.get(0).getTaskDefinition().getUrl().toString(), first.url().toString());
-    }
-
-    @TestTemplate
-    void shouldPersistActiveStatusOfClaimedTask() throws Exception {
-        final Long jobDefinitionId = createJobWithTasks(List.of(
-                URI.create("https://some.host.com/1").toURL()
-        ));
-
-        final Long jobExecutionId = createJobExecution(jobDefinitionId);
-        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-
-        final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+        final List<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 2);
 
         assertEquals(
-                ACTIVE,
-                taskExecutionRepository.findById(claimed.id())
-                        .orElseThrow()
-                        .getStatus()
+                List.of(
+                        taskExecutions.get(0).getId(),
+                        taskExecutions.get(1).getId()
+                ),
+                claimed.stream().map(ClaimedTask::id).toList()
+        );
+        assertEquals(
+                List.of(
+                        taskExecutions.get(0).getTaskDefinition().getUrl().toString(),
+                        taskExecutions.get(1).getTaskDefinition().getUrl().toString()
+                ),
+                claimed.stream().map(claimedTask -> claimedTask.url().toString()).toList()
+        );
+        assertEquals(
+                List.of(
+                        ACTIVE,
+                        ACTIVE,
+                        PLANNED
+                ),
+                findTaskExecutions(jobExecutionId).stream().map(TaskExecution::getStatus).toList()
         );
     }
 
     @TestTemplate
-    void shouldNotClaimTaskWhenNoPlannedTaskIsLeft() throws Exception {
-        final Long jobDefinitionId = createJobWithTasks(List.of(
-                URI.create("https://some.host.com/1").toURL()
-        ));
-
-        final Long jobExecutionId = createJobExecution(jobDefinitionId);
-        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
-
-        // Claim first task
-        taskExecutionService.claimNextPlannedTask(jobExecutionId)
-                .orElseThrow();
-
-        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
-
-        assertTrue(claimed.isEmpty());
-    }
-
-    @TestTemplate
-    void shouldSkipTasksThatAreNotPlannedWhenClaiming() throws Exception {
-        // Create job with planned tasks
+    void shouldClaimRemainingPlannedTasksWhenFewerThanMaxAreLeft() throws Exception {
         final Long jobDefinitionId = createJobWithTasks(List.of(
                 URI.create("https://some.host.com/1").toURL(),
                 URI.create("https://some.host.com/2").toURL()
@@ -174,13 +149,33 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
         final Long jobExecutionId = createJobExecution(jobDefinitionId);
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
 
-        // Set one task to COMPLETED
+        final List<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 5);
+
+        assertEquals(2, claimed.size());
+        assertTrue(taskExecutionService.claimNextPlannedTasks(jobExecutionId, 5).isEmpty());
+    }
+
+    @TestTemplate
+    void shouldSkipTasksThatAreNotPlannedWhenClaiming() throws Exception {
+        final Long jobDefinitionId = createJobWithTasks(List.of(
+                URI.create("https://some.host.com/1").toURL(),
+                URI.create("https://some.host.com/2").toURL(),
+                URI.create("https://some.host.com/3").toURL()
+        ));
+        final Long jobExecutionId = createJobExecution(jobDefinitionId);
+        transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
+
+        // Set the middle task to COMPLETED
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
-        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusById(taskExecutions.get(0).getId(), COMPLETED));
+        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusByIdIn(List.of(taskExecutions.get(1).getId()), COMPLETED));
 
-        final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+        final List<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 3);
 
-        assertEquals(taskExecutions.get(1).getId(), claimed.id());
+        assertEquals(
+                List.of(taskExecutions.get(0).getId(), taskExecutions.get(2).getId()),
+                claimed.stream().map(ClaimedTask::id).toList()
+        );
+        assertEquals(COMPLETED, taskExecutionRepository.findById(taskExecutions.get(1).getId()).orElseThrow().getStatus());
     }
 
     @TestTemplate
@@ -190,51 +185,57 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
         final Long otherJobExecutionId = createJobExecution(jobDefinitionId);
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
 
-        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+        final List<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 5);
 
         assertTrue(claimed.isEmpty());
         assertEquals(PLANNED, findTaskExecutions(otherJobExecutionId).getFirst().getStatus());
     }
 
     /**
-     * A claim must skip the row another claim holds locked and take the next planned task, instead of waiting for the
-     * lock. Only PostgreSQL has row locks: SQLite runs every transaction one at a time on a single connection.
+     * A background claim can overlap with another claim of the same job: it must skip the rows the other claim holds
+     * locked instead of waiting or claiming them twice. Only PostgreSQL has row locks.
      */
     @TestTemplate
-    void shouldClaimNextTaskWhileAnotherClaimHoldsItsLock() throws Exception {
-        // Only run this test for PostgreSQL
+    void shouldClaimNextTasksWhileAnotherClaimHoldsItsLocks() throws Exception {
         assumeTrue(belugaScraperProperties.getPersistence().getType() == POSTGRESQL);
 
         final Long jobDefinitionId = createJobWithTasks(List.of(
                 URI.create("https://some.host.com/1").toURL(),
-                URI.create("https://some.host.com/2").toURL()
+                URI.create("https://some.host.com/2").toURL(),
+                URI.create("https://some.host.com/3").toURL(),
+                URI.create("https://some.host.com/4").toURL()
         ));
-
-        // Create planned tasks
         final Long jobExecutionId = createJobExecution(jobDefinitionId);
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
 
+        // Keep the first claim's transaction, and so its row locks, open until release is counted down
         final CountDownLatch locked = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        final CompletableFuture<ClaimedTask> firstClaim = CompletableFuture.supplyAsync(() -> transactionTemplate.execute(status -> {
-            final ClaimedTask claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId).orElseThrow();
+        final CompletableFuture<List<ClaimedTask>> firstClaim = CompletableFuture.supplyAsync(() -> transactionTemplate.execute(status -> {
+            final List<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 2);
             locked.countDown();
             awaitRelease(release);
             return claimed;
         }));
         assertTrue(locked.await(10, TimeUnit.SECONDS));
 
-        final CompletableFuture<Optional<ClaimedTask>> secondClaim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTask(jobExecutionId));
-        final Optional<ClaimedTask> secondClaimed;
+        final CompletableFuture<List<ClaimedTask>> secondClaim = CompletableFuture.supplyAsync(() -> taskExecutionService.claimNextPlannedTasks(jobExecutionId, 2));
+        final List<ClaimedTask> secondClaimed;
         try {
             secondClaimed = secondClaim.get(5, TimeUnit.SECONDS);
         } finally {
             release.countDown();
         }
 
-        assertEquals(taskExecutions.get(0).getId(), firstClaim.get(10, TimeUnit.SECONDS).id());
-        assertEquals(taskExecutions.get(1).getId(), secondClaimed.orElseThrow().id());
+        assertEquals(
+                List.of(taskExecutions.get(0).getId(), taskExecutions.get(1).getId()),
+                firstClaim.get(10, TimeUnit.SECONDS).stream().map(ClaimedTask::id).toList()
+        );
+        assertEquals(
+                List.of(taskExecutions.get(2).getId(), taskExecutions.get(3).getId()),
+                secondClaimed.stream().map(ClaimedTask::id).toList()
+        );
     }
 
     /**
@@ -260,11 +261,11 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
         }));
         locked.await();
 
-        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+        final List<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 1);
         release.countDown();
         jobDefinitionLock.get();
 
-        assertEquals(Optional.of(taskExecutions.getFirst().getId()), claimed.map(ClaimedTask::id));
+        assertEquals(List.of(taskExecutions.getFirst().getId()), claimed.stream().map(ClaimedTask::id).toList());
     }
 
     /**
@@ -291,11 +292,11 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
         }));
         locked.await();
 
-        final Optional<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+        final List<ClaimedTask> claimed = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 1);
         release.countDown();
         taskDefinitionLock.get();
 
-        assertEquals(Optional.of(taskExecutions.getFirst().getId()), claimed.map(ClaimedTask::id));
+        assertEquals(List.of(taskExecutions.getFirst().getId()), claimed.stream().map(ClaimedTask::id).toList());
     }
 
     @TestTemplate
@@ -310,8 +311,8 @@ public class TaskExecutionServiceIntegrationTest extends BaseIntegrationTest {
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(jobExecutionId, jobDefinitionId));
         transactionTemplate.execute(status -> taskExecutionService.createPlannedTasks(otherJobExecutionId, jobDefinitionId));
         final List<TaskExecution> taskExecutions = findTaskExecutions(jobExecutionId);
-        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusById(taskExecutions.get(0).getId(), ACTIVE));
-        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusById(taskExecutions.get(1).getId(), COMPLETED));
+        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusByIdIn(List.of(taskExecutions.get(0).getId()), ACTIVE));
+        transactionTemplate.executeWithoutResult(status -> taskExecutionRepository.updateStatusByIdIn(List.of(taskExecutions.get(1).getId()), COMPLETED));
 
         transactionTemplate.executeWithoutResult(status -> taskExecutionService.setStatusByJobExecutionId(jobExecutionId, List.of(PLANNED), PAUSED));
 

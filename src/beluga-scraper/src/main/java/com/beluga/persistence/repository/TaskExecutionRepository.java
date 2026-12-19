@@ -45,18 +45,19 @@ public interface TaskExecutionRepository extends JpaRepository<TaskExecution, Lo
 	                                 Limit limit);
 
 	/**
-	 * Finds a {@link TaskExecution} as a {@link ClaimedTask}, so none of the eagerly fetched associations are loaded.
+	 * Finds {@link TaskExecution}'s as {@link ClaimedTask}'s, by id, so none of the eagerly fetched associations are loaded.
 	 */
 	@Query("""
 			select new com.beluga.execution.model.task.ClaimedTask(taskExecution.id, taskDefinition.url)
 			from TaskExecution taskExecution join taskExecution.taskDefinition taskDefinition
-			where taskExecution.id = :id
+			where taskExecution.id in :ids
+			order by taskExecution.id
 			""")
-	ClaimedTask findClaimedTaskById(@Param("id") Long id);
+	List<ClaimedTask> findClaimedTasksByIdInOrderById(@Param("ids") Collection<Long> ids);
 
 	@Modifying(flushAutomatically = true)
-	@Query("update TaskExecution taskExecution set taskExecution.status = :status where taskExecution.id = :id")
-	int updateStatusById(@Param("id") Long id, @Param("status") TaskStatus status);
+	@Query("update TaskExecution taskExecution set taskExecution.status = :status where taskExecution.id in :ids")
+	int updateStatusByIdIn(@Param("ids") Collection<Long> ids, @Param("status") TaskStatus status);
 
 	boolean existsByJobExecutionIdAndStatusIn(Long jobExecutionId, Collection<TaskStatus> statuses);
 

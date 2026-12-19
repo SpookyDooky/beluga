@@ -109,23 +109,29 @@ public class TaskExecutionService {
     }
 
     /**
-     * Claims the next PLANNED {@link TaskExecution} of a {@link JobExecution}, in id order, by setting it to ACTIVE.
+     * Claims up to {@code maxTasks} PLANNED {@link TaskExecution}'s of a {@link JobExecution}, in id order, by setting
+     * them to ACTIVE, in a single transaction.
      *
      * @param jobExecutionId the id of the {@link JobExecution}.
-     * @return the claimed task, empty if the {@link JobExecution} has no unlocked PLANNED tasks left.
+     * @param maxTasks       the maximum number of tasks to claim, at least 1.
+     * @return the claimed tasks in id order, empty if the {@link JobExecution} has no unlocked PLANNED tasks left.
+     * @throws IllegalArgumentException if {@code maxTasks} is less than 1.
      */
     @Transactional
-    public Optional<ClaimedTask> claimNextPlannedTask(final Long jobExecutionId) {
-        return taskExecutionRepository.findAndLockIdsToClaim(
-                        jobExecutionId,
-                        PLANNED,
-                        Limit.of(1)
-                ).stream()
-                .findFirst()
-                .map(id -> {
-                    taskExecutionRepository.updateStatusById(id, ACTIVE);
-                    return taskExecutionRepository.findClaimedTaskById(id);
-                });
+    public List<ClaimedTask> claimNextPlannedTasks(final Long jobExecutionId,
+                                                   final int maxTasks) {
+        if (maxTasks < 1) {
+            throw new IllegalArgumentException("maxTasks must be at least 1 but was " + maxTasks);
+        }
+
+        final List<Long> ids = taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(maxTasks));
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+
+        taskExecutionRepository.updateStatusByIdIn(ids, ACTIVE);
+
+        return taskExecutionRepository.findClaimedTasksByIdInOrderById(ids);
     }
 
     /**

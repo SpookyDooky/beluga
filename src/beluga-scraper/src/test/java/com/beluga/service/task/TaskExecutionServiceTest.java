@@ -119,28 +119,41 @@ class TaskExecutionServiceTest {
 	}
 
 	@Test
-	void shouldClaimNextPlannedTask() {
+	void shouldClaimNextPlannedTasks() {
 		final Long jobExecutionId = 123L;
-		final ClaimedTask claimedTask = Instancio.create(ClaimedTask.class);
-		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(1))).thenReturn(List.of(claimedTask.id()));
-		when(taskExecutionRepository.findClaimedTaskById(claimedTask.id())).thenReturn(claimedTask);
+		final List<ClaimedTask> claimedTasks = Instancio.ofList(ClaimedTask.class)
+				.size(3)
+				.create();
+		final List<Long> ids = claimedTasks.stream()
+				.map(ClaimedTask::id)
+				.toList();
 
-		final ClaimedTask result = taskExecutionService.claimNextPlannedTask(jobExecutionId)
-				.get();
+		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(5))).thenReturn(ids);
+		when(taskExecutionRepository.findClaimedTasksByIdInOrderById(ids)).thenReturn(claimedTasks);
 
-		assertSame(claimedTask, result);
-		verify(taskExecutionRepository).updateStatusById(claimedTask.id(), ACTIVE);
+		final List<ClaimedTask> result = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 5);
+
+		assertSame(claimedTasks, result);
+		verify(taskExecutionRepository).updateStatusByIdIn(ids, ACTIVE);
 	}
 
 	@Test
-	void shouldNotClaimTaskWhenNoPlannedTaskIsLeft() {
+	void shouldNotClaimTasksWhenNoPlannedTaskIsLeft() {
 		final Long jobExecutionId = 123L;
-		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(1))).thenReturn(List.of());
+		when(taskExecutionRepository.findAndLockIdsToClaim(jobExecutionId, PLANNED, Limit.of(5))).thenReturn(List.of());
 
-		final Optional<ClaimedTask> result = taskExecutionService.claimNextPlannedTask(jobExecutionId);
+		final List<ClaimedTask> result = taskExecutionService.claimNextPlannedTasks(jobExecutionId, 5);
 
 		assertTrue(result.isEmpty());
-		verify(taskExecutionRepository, never()).updateStatusById(any(), any());
+		verify(taskExecutionRepository, never()).updateStatusByIdIn(any(), any());
+		verify(taskExecutionRepository, never()).findClaimedTasksByIdInOrderById(any());
+	}
+
+	@Test
+	void shouldThrowIllegalArgumentExceptionWhenMaxTasksIsLessThanOne() {
+		assertThrows(IllegalArgumentException.class, () -> taskExecutionService.claimNextPlannedTasks(123L, 0));
+
+		verifyNoInteractions(taskExecutionRepository);
 	}
 
 	@Test

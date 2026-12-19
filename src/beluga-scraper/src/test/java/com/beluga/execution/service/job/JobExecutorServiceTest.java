@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -23,17 +24,22 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class JobExecutorServiceTest {
+
+	/**
+	 * The batch size of the {@link Job} from {@link #createJob()}: a tenth of a second of its 100 tasks per second.
+	 */
+	private static final int BATCH_SIZE = 10;
 	
 	@Mock
 	private ContextLogger logger;
@@ -57,7 +63,7 @@ class JobExecutorServiceTest {
 	@Test
 	void shouldPublishJobStartedEvent() {
 		final Job job = createJob();
-		when(taskExecutionService.claimNextPlannedTask(job.getId())).thenReturn(Optional.empty());
+		when(taskExecutionService.claimNextPlannedTasks(job.getId(), BATCH_SIZE)).thenReturn(List.of());
 
 		executeWithTimeout(job);
 
@@ -69,23 +75,91 @@ class JobExecutorServiceTest {
 	}
 
 	@Test
-	void shouldExecuteClaimedTask() {
+	void shouldExecuteEveryTaskOfAClaimedBatchInOrder() {
 		final Job job = createJob();
-		final ClaimedTask claimedTask = Instancio.create(ClaimedTask.class);
-		final Task task = mock();
+		final List<ClaimedTask> claimedTasks = Instancio.ofList(ClaimedTask.class).size(3).create();
+		final Task firstTask = mock();
+		final Task secondTask = mock();
+		final Task thirdTask = mock();
 
-		when(taskExecutionService.claimNextPlannedTask(job.getId())).thenReturn(Optional.of(claimedTask), Optional.empty());
-		when(taskMapper.map(job, claimedTask)).thenReturn(task);
+		when(taskExecutionService.claimNextPlannedTasks(job.getId(), BATCH_SIZE)).thenReturn(claimedTasks, List.of());
+		when(taskMapper.map(job, claimedTasks.get(0))).thenReturn(firstTask);
+		when(taskMapper.map(job, claimedTasks.get(1))).thenReturn(secondTask);
+		when(taskMapper.map(job, claimedTasks.get(2))).thenReturn(thirdTask);
 
 		executeWithTimeout(job);
 
-		verify(worker).execute(task);
+		final InOrder inOrder = inOrder(worker);
+		inOrder.verify(worker).execute(firstTask);
+		inOrder.verify(worker).execute(secondTask);
+		inOrder.verify(worker).execute(thirdTask);
+	}
+
+	@Test
+	void shouldClaimNextBatchOnceThePreviousBatchIsDispatched() {
+		final Job job = createJob();
+		final ClaimedTask firstBatchTask = Instancio.create(ClaimedTask.class);
+		final ClaimedTask secondBatchTask = Instancio.create(ClaimedTask.class);
+		final Task firstTask = mock();
+		final Task secondTask = mock();
+
+		when(taskExecutionService.claimNextPlannedTasks(job.getId(), BATCH_SIZE)).thenReturn(
+				List.of(firstBatchTask),
+				List.of(secondBatchTask),
+				List.of()
+		);
+		when(taskMapper.map(job, firstBatchTask)).thenReturn(firstTask);
+		when(taskMapper.map(job, secondBatchTask)).thenReturn(secondTask);
+
+		executeWithTimeout(job);
+
+		final InOrder inOrder = inOrder(taskExecutionService, worker);
+		inOrder.verify(taskExecutionService).claimNextPlannedTasks(job.getId(), BATCH_SIZE);
+		inOrder.verify(worker).execute(firstTask);
+		inOrder.verify(taskExecutionService).claimNextPlannedTasks(job.getId(), BATCH_SIZE);
+		inOrder.verify(worker).execute(secondTask);
+	}
+
+	@Test
+	void shouldClaimOneTaskAtATimeAtLowRates() {
+		final Job job = createJobWithTasksPerSecond(5);
+
+		executeWithTimeout(job);
+
+		verify(taskExecutionService).claimNextPlannedTasks(job.getId(), 1);
+	}
+
+	@Test
+	void shouldClaimATenthOfASecondOfTasks() {
+		final Job job = createJobWithTasksPerSecond(1_000);
+
+		executeWithTimeout(job);
+
+		verify(taskExecutionService).claimNextPlannedTasks(job.getId(), 100);
+	}
+
+	@Test
+	void shouldRoundBatchSizeUp() {
+		final Job job = createJobWithTasksPerSecond(15);
+
+		executeWithTimeout(job);
+
+		verify(taskExecutionService).claimNextPlannedTasks(job.getId(), 2);
+	}
+
+	@Test
+	void shouldNotClaimMoreThanTheMaximumBatchSize() {
+		final Job job = createJobWithTasksPerSecond(10_000);
+
+		executeWithTimeout(job);
+
+		verify(taskExecutionService).claimNextPlannedTasks(job.getId(), 250);
 	}
 
 	@Test
 	void shouldNotExecuteAnyTaskWhenNoTaskIsPlanned() {
 		final Job job = createJob();
-		when(taskExecutionService.claimNextPlannedTask(job.getId())).thenReturn(Optional.empty());
+		when(taskExecutionService.claimNextPlannedTasks(job.getId(), BATCH_SIZE)).thenReturn(List.of());
 
 		executeWithTimeout(job);
 
@@ -95,7 +169,7 @@ class JobExecutorServiceTest {
 	@Test
 	void shouldPublishJobRunEndedEventWhenNoTaskIsPlanned() {
 		final Job job = createJob();
-		when(taskExecutionService.claimNextPlannedTask(job.getId())).thenReturn(Optional.empty());
+		when(taskExecutionService.claimNextPlannedTasks(job.getId(), BATCH_SIZE)).thenReturn(List.of());
 
 		executeWithTimeout(job);
 
@@ -112,7 +186,7 @@ class JobExecutorServiceTest {
 		final ClaimedTask claimedTask = Instancio.create(ClaimedTask.class);
 		final Task task = mock();
 
-		when(taskExecutionService.claimNextPlannedTask(job.getId())).thenReturn(Optional.of(claimedTask), Optional.empty());
+		when(taskExecutionService.claimNextPlannedTasks(job.getId(), BATCH_SIZE)).thenReturn(List.of(claimedTask), List.of());
 		when(taskMapper.map(job, claimedTask)).thenReturn(task);
 		when(taskExecutionService.hasTasksWithStatus(job.getId(), List.of(TaskStatus.ACTIVE))).thenReturn(
 				true,
@@ -131,13 +205,13 @@ class JobExecutorServiceTest {
 		final Task runningTask = mock();
 		final AtomicBoolean taskRunning = new AtomicBoolean(true);
 
-		when(taskExecutionService.claimNextPlannedTask(job.getId())).thenReturn(Optional.of(claimedTask), Optional.empty());
+		when(taskExecutionService.claimNextPlannedTasks(job.getId(), BATCH_SIZE)).thenReturn(List.of(claimedTask), List.of());
 		when(taskMapper.map(job, claimedTask)).thenReturn(runningTask);
 		when(taskExecutionService.hasTasksWithStatus(job.getId(), List.of(TaskStatus.ACTIVE))).thenAnswer(invocation -> taskRunning.get());
 
 		new Thread(() -> jobExecutorService.execute(job)).start();
 		// The run has dispatched runningTask, found no more planned tasks and is now waiting for runningTask to finish.
-		verify(taskExecutionService, timeout(5_000).times(2)).claimNextPlannedTask(job.getId());
+		verify(taskExecutionService, timeout(5_000).times(2)).claimNextPlannedTasks(job.getId(), BATCH_SIZE);
 		verify(applicationEventPublisher, after(500).never()).publishEvent(any(JobRunEndedEvent.class));
 
 		// runningTask finishes, so the execution has no ACTIVE task left
@@ -160,16 +234,20 @@ class JobExecutorServiceTest {
 
 		assertTimeoutPreemptively(Duration.ofSeconds(3), () -> jobExecutorService.execute(job));
 
-		verify(taskExecutionService, never()).claimNextPlannedTask(any());
+		verify(taskExecutionService, never()).claimNextPlannedTasks(any(), anyInt());
 		verify(applicationEventPublisher).publishEvent(any(JobRunEndedEvent.class));
 	}
 
 	private Job createJob() {
+		return createJobWithTasksPerSecond(100);
+	}
+
+	private Job createJobWithTasksPerSecond(final double tasksPerSecond) {
 		return Instancio.of(Job.class)
 				.set(
 						field(Job::getExecutionConfiguration),
 						Instancio.of(ExecutionConfiguration.class)
-								.set(field(ExecutionConfiguration::getTasksPerSecond), 100)
+								.set(field(ExecutionConfiguration::getTasksPerSecond), tasksPerSecond)
 								.create()
 				).create();
 	}
