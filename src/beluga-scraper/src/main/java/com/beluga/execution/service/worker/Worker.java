@@ -62,7 +62,7 @@ public class Worker {
             applicationEventPublisher.publishEvent(new ActivityEvent(new TaskStartedActivity(task.getUrl())));
             timingService.start(timingUuid);
 
-            logger.info("Executing task.");
+            logger.debug("Executing task.");
 
             final ScrapingResult scrapingResult = scrapingService.scrape(
                     task.getUrl(),
@@ -71,7 +71,7 @@ public class Worker {
 
             publishScrapingResultEvents(task, scrapingResult);
 
-            logger.info("Task completed");
+            logger.debug("Task completed");
             applicationEventPublisher.publishEvent(new ActivityEvent(new TaskCompletedActivity(task.getUrl(), timingService.stop(timingUuid))));
             applicationEventPublisher.publishEvent(new TaskCompletedEvent(task));
         } catch (final Exception e) {

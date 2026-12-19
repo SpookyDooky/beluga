@@ -10,9 +10,8 @@ import com.beluga.execution.model.task.extraction_configuration.image.ImageExtra
 import com.beluga.execution.model.task.extraction_configuration.text.TextExtractionConfiguration;
 import com.beluga.http.model.HttpResult;
 import com.beluga.http.service.HttpService;
+import com.beluga.logging.ContextLogger;
 import com.beluga.scraping.model.ScrapingResult;
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -33,11 +32,12 @@ public class ScrapingService {
 
     private static final Pattern XML_CONTENT_TYPE = Pattern.compile("(application|text)/\\w*\\+?xml.*", Pattern.CASE_INSENSITIVE);
 
-    private final Logger logger = LogManager.getLogger();
-
+    private final ContextLogger logger;
     private final HttpService httpService;
 
-    public ScrapingService(final HttpService httpService) {
+    public ScrapingService(final ContextLogger logger,
+                           final HttpService httpService) {
+        this.logger = logger;
         this.httpService = httpService;
     }
 
@@ -50,7 +50,7 @@ public class ScrapingService {
         final Document document = parse(httpResult);
 
         final List<Element> elements = selectElements(document, scrapingProperties.getItemSelector());
-        logger.info("Found " + elements.size() + " in document");
+        logger.debug("Found " + elements.size() + " in document");
 
         final List<Map<String, Object>> result = elements.stream()
                 .map(element -> extractData(element, scrapingProperties.getExtractionConfigurations()))
