@@ -25,12 +25,14 @@ public class TestReflectionUtility {
 	public static <T extends Annotation> T assertAnnotationPresentOnField(final String fieldName,
 	                                                                      final Class<?> clazz,
 	                                                                      final Class<T> annotationClass) {
-		final Field field = getField(fieldName, clazz);
-		try {
-			return field.getAnnotation(annotationClass);
-		} catch (final NullPointerException e) {
-			throw new AssertionFailedError("Annotation " + annotationClass.getSimpleName() + " not present on field " + fieldName + ".", e);
+		final T annotation = getField(fieldName, clazz)
+				.getAnnotation(annotationClass);
+
+		if (annotation == null) {
+			throw new AssertionFailedError("Annotation " + annotationClass.getSimpleName() + " not present on field " + fieldName + ".");
 		}
+
+		return annotation;
 	}
 	
 	/**
@@ -61,11 +63,13 @@ public class TestReflectionUtility {
 	 */
 	public static <T extends Annotation> T assertAnnotationPresentOnClass(final Class<?> clazz,
 	                                                                      final Class<T> annotationClass) {
-		try {
-			return clazz.getAnnotation(annotationClass);
-		} catch (final NullPointerException e) {
-			throw new AssertionFailedError("Annotation " + annotationClass.getSimpleName() + " not present on class " + clazz.getSimpleName() + ".", e);
+		final T annotation = clazz.getAnnotation(annotationClass);
+
+		if (annotation == null) {
+			throw new AssertionFailedError("Annotation " + annotationClass.getSimpleName() + " not present on class " + clazz.getSimpleName() + ".");
 		}
+
+		return annotation;
 	}
 	
 	/**
@@ -77,16 +81,19 @@ public class TestReflectionUtility {
 	 * @param methodParameters parameter types of the method
 	 * @param <T>              return type.
 	 * @return the annotation if it was found.
+	 * @throws AssertionFailedError if the annotation is not present on the method.
 	 */
 	public static <T extends Annotation> T assertAnnotationPresentOnMethod(final Class<?> clazz,
 	                                                                       final Class<T> annotationClass,
 	                                                                       final String methodName,
 	                                                                       final Class<?>... methodParameters) {
-		try {
-			return getMethod(clazz, methodName, methodParameters).getAnnotation(annotationClass);
-		} catch (final NullPointerException e) {
-			throw new AssertionFailedError("Method " + methodName + " could not be found for class " + clazz.getSimpleName() + ".", e);
+		final T annotation = getMethod(clazz, methodName, methodParameters).getAnnotation(annotationClass);
+
+		if (annotation == null) {
+			throw new AssertionFailedError("Annotation " + annotationClass.getSimpleName() + " not present on method " + methodName + ".");
 		}
+
+		return annotation;
 	}
 	
 	/**
