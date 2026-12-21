@@ -1,6 +1,6 @@
 package com.beluga.properties;
 
-import com.beluga.properties.api.security.ApiProperties;
+import com.beluga.properties.api.ApiProperties;
 import com.beluga.properties.datastore.ResultStorageProperties;
 import com.beluga.properties.http.HttpProperties;
 import com.beluga.properties.persistence.PersistenceProperties;
@@ -17,8 +17,7 @@ import java.util.List;
 public class BelugaScraperProperties {
 
 	@Valid
-	private ApiProperties apiProperties;
-
+	private ApiProperties api;
 	@Valid
 	private HttpProperties http = new HttpProperties();
 
@@ -31,12 +30,12 @@ public class BelugaScraperProperties {
 	
 	private List<@NotNull @Valid JobProperties> jobs;
 
-	public ApiProperties getApiProperties() {
-		return apiProperties;
+	public ApiProperties getApi() {
+		return api;
 	}
 
-	public void setApiProperties(final ApiProperties apiProperties) {
-		this.apiProperties = apiProperties;
+	public void setApi(final ApiProperties api) {
+		this.api = api;
 	}
 
 	public HttpProperties getHttp() {

@@ -68,6 +68,15 @@ class BelugaScraperPropertiesTest {
 		assertAnnotationPresentOnField("http", BelugaScraperProperties.class, Valid.class);
 	}
 	
+	@Test
+	void shouldValidateInnerApiProperties() {
+		assertAnnotationPresentOnField(
+				"api",
+				BelugaScraperProperties.class,
+				Valid.class
+		);
+	}
+	
 	@ParameterizedTest
 	@ValueSource(strings = {"0B", "2147483647B", "3GB"})
 	void shouldBeInvalidForMaxBodySizeOutOfRange(final String maxBodySize) {
