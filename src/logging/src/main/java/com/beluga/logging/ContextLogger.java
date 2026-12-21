@@ -68,6 +68,10 @@ public class ContextLogger {
         logger.info(message);
     }
 
+    public void warn(final String message) {
+        logger.warn(message);
+    }
+
     public void error(final String message) {
         logger.error(message);
     }

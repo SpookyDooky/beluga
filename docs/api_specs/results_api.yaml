@@ -2,6 +2,10 @@ openapi: 3.0.0
 info:
   title: Results REST API
   version: '1.0'
+# Requests need an API key only when beluga.api.security.key is configured.
+security:
+  - bearerAuth: []
+  - {}
 paths:
   /jobs/{jobId}/executions/{executionId}/results:
     get:
@@ -46,6 +50,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaginatedJobExecutionResults"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Not found
   /jobs/{jobId}/executions/{executionId}/tasks/{taskId}/results:
@@ -82,6 +88,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskExecutionResult"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Not found
   /jobs/{jobId}/executions/{executionId}/tasks/{taskId}/results/files:
@@ -120,6 +128,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/TaskResultFile"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Not found
   /jobs/{jobId}/executions/{executionId}/tasks/{taskId}/results/files/download:
@@ -164,10 +174,29 @@ paths:
               schema:
                 type: string
                 format: binary
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Not found
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The API key configured in `beluga.api.security.key`.
+
+  responses:
+    Unauthorized:
+      description: >
+        The request has no API key or a wrong one. Only returned when `beluga.api.security.key` is configured.
+        The body is empty.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+
   schemas:
 
     PaginatedJobExecutionResults:

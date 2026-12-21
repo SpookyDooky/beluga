@@ -2,6 +2,10 @@ openapi: 3.0.0
 info:
   title: Task REST API
   version: '1.0'
+# Requests need an API key only when beluga.api.security.key is configured.
+security:
+  - bearerAuth: []
+  - {}
 paths:
   /jobs/{jobId}/tasks:
     put:
@@ -36,6 +40,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/errorResponse"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job not found
     get:
@@ -59,6 +65,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ReadTaskDefinitionDto"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job not found
     patch:
@@ -93,6 +101,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/errorResponse"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job not found
   /jobs/{jobId}/tasks/{taskId}:
@@ -122,10 +132,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadTaskDefinitionDto"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Not found
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The API key configured in `beluga.api.security.key`.
+
+  responses:
+    Unauthorized:
+      description: >
+        The request has no API key or a wrong one. Only returned when `beluga.api.security.key` is configured.
+        The body is empty.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+
   schemas:
 
     updateTasksDto:

@@ -9,6 +9,7 @@ files and a REST API.
 ### Configuration
 Learn how to configure the scraping engine and its available options.
 - [Configuration](/docs/configuration/configuration.md)
+- [API](/docs/configuration/api.md)
 - [HTTP](/docs/configuration/http.md)
 - [Jobs](/docs/configuration/jobs.md)
 - [Persistence](/docs/configuration/peristence.md)

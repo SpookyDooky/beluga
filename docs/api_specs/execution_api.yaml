@@ -3,6 +3,10 @@ info:
   title: Job execution REST API
   version: '1.0'
 
+# Requests need an API key only when beluga.api.security.key is configured.
+security:
+  - bearerAuth: []
+  - {}
 paths:
   /jobs/{jobId}/executions/latest:
     parameters:
@@ -24,6 +28,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadExecutionDto"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Either the job was not found, or there was has not been an execution
   /jobs/{jobId}/executions:
@@ -54,6 +60,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadExecutionDto"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job was not found
         409:
@@ -75,6 +83,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ReadExecutionDto"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job was not found
   /jobs/{jobId}/executions/{executionId}:
@@ -104,6 +114,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReadExecutionDto"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job or execution was not found, or the execution belongs to another job
 
@@ -151,6 +163,8 @@ paths:
                 $ref: "#/components/schemas/PaginatedTaskExecutions"
         400:
           description: The page or size parameter is missing or invalid
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job or execution was not found, or the execution belongs to another job
 
@@ -180,6 +194,8 @@ paths:
       responses:
         204:
           description: The execution is pausing
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job or execution was not found, or the execution belongs to another job
         409:
@@ -213,6 +229,8 @@ paths:
       responses:
         204:
           description: The execution was resumed
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job or execution was not found, or the execution belongs to another job
         409:
@@ -245,6 +263,8 @@ paths:
       responses:
         204:
           description: The execution was stopped
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: Job or execution was not found, or the execution belongs to another job
         409:
@@ -255,6 +275,23 @@ paths:
                 $ref: "#/components/schemas/errorResponse"
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The API key configured in `beluga.api.security.key`.
+
+  responses:
+    Unauthorized:
+      description: >
+        The request has no API key or a wrong one. Only returned when `beluga.api.security.key` is configured.
+        The body is empty.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+
   schemas:
 
     ReadExecutionDto:
