@@ -16,9 +16,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
@@ -51,6 +56,9 @@ class JobDefinitionServiceTest {
 	private TaskExecutionService taskExecutionService;
 	@Mock
 	private JobExecutionService jobExecutionService;
+
+	@Captor
+	private ArgumentCaptor<Pageable> pageableArgumentCaptor;
 	
 	@InjectMocks
 	private JobDefinitionService jobDefinitionService;
@@ -374,6 +382,34 @@ class JobDefinitionServiceTest {
 		assertEquals(
 				jobDefinition.getName(),
 				jobDefinitionService.getNameById(jobDefinition.getId())
+		);
+	}
+
+	@Test
+	void shouldGetAllPaged() {
+		final int page = 2;
+		final int pageSize = 10;
+		final Page<JobDefinition> jobDefinitionPage = mock();
+		when(repository.findAll(pageableArgumentCaptor.capture())).thenReturn(jobDefinitionPage);
+
+		final Page<JobDefinition> result = jobDefinitionService.getAllPaged(page, pageSize);
+
+		assertSame(jobDefinitionPage, result);
+
+		final Pageable pageable = pageableArgumentCaptor.getValue();
+		assertEquals(page, pageable.getPageNumber());
+		assertEquals(pageSize, pageable.getPageSize());
+		assertEquals(Sort.by("id"), pageable.getSort());
+	}
+
+	@Test
+	void shouldHaveTransactionalAnnotationOnGetAllPaged() {
+		assertAnnotationPresentOnMethod(
+				JobDefinitionService.class,
+				Transactional.class,
+				"getAllPaged",
+				int.class,
+				int.class
 		);
 	}
 }

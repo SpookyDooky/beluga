@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
@@ -25,6 +26,7 @@ import static org.hamcrest.Matchers.emptyString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -71,6 +73,36 @@ public class JobControllerIntegrationTest extends BaseIntegrationTest {
 				.andReturn().getResponse().getContentAsByteArray();
 		
 		assertArrayEquals(expectedContent, actualContent);
+	}
+	
+	@TestTemplate
+	void shouldGetAllJobs() throws Exception {
+		final WriteJobDefinitionDto jobDefinition = Instancio.create(WriteJobDefinitionDto.class);
+		
+		// Account for async application configuration
+		Thread.sleep(250);
+		
+		final MvcResult result = mvc.perform(post("/jobs")
+				.content(objectMapper.writeValueAsString(jobDefinition))
+				.contentType(APPLICATION_JSON)
+		).andReturn();
+		
+		final JsonNode expectedJob = objectMapper.readTree(result.getResponse().getContentAsByteArray());
+		
+		final MvcResult firstPageResult = mvc.perform(get("/jobs?page=0&size=1"))
+				.andExpect(status().isOk())
+				.andReturn();
+		final int totalElements = objectMapper.readTree(firstPageResult.getResponse().getContentAsByteArray()).get("totalElements").asInt();
+		
+		// Jobs are sorted by id, so the job created last is on the last page
+		final MvcResult lastPageResult = mvc.perform(get("/jobs?page=" + (totalElements - 1) + "&size=1"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content.length()").value(1))
+				.andReturn();
+		
+		final JsonNode actualJob = objectMapper.readTree(lastPageResult.getResponse().getContentAsByteArray()).get("content").get(0);
+		
+		assertEquals(expectedJob, actualJob);
 	}
 	
 	@TestTemplate
