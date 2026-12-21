@@ -10,11 +10,14 @@ import com.beluga.model.job_definition.JobDefinition;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
 import com.beluga.service.job.JobDefinitionService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import static com.beluga.logging.ContextKeys.JOB_ID;
+import java.util.Map;
+
+import static com.beluga.logging.ContextKeys.*;
 
 @RestController
 @RequestMapping("/jobs")
@@ -89,6 +92,23 @@ public class JobController {
             jobDefinitionService.save(jobDefinition);
 
             return jobDefinitionMapper.map(jobDefinition);
+        }
+    }
+
+    @GetMapping
+    @Transactional
+    public Page<ReadJobDefinitionDto> getAll(@RequestParam("page") final int page,
+                                             @RequestParam("size") final int pageSize) {
+        try (final CloseableContext ignored = logger.withKeys(Map.of(
+                PAGE, String.valueOf(page),
+                PAGE_SIZE, String.valueOf(pageSize)
+        ))) {
+            logger.info("Retrieving jobs.");
+
+            return jobDefinitionService.getAllPaged(
+                    page,
+                    pageSize
+            ).map(jobDefinitionMapper::map);
         }
     }
 }

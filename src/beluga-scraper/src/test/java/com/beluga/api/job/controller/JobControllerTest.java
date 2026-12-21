@@ -13,7 +13,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.*;
 
@@ -76,5 +81,22 @@ class JobControllerTest {
 		verify(jobDefinitionService).save(jobDefinition);
 		
 		assertSame(readJobDefinitionDto, result);
+	}
+
+	@Test
+	void shouldGetAllJobs() {
+		final int page = 2;
+		final int pageSize = 10;
+		
+		final JobDefinition jobDefinition = mock();
+		final Page<JobDefinition> jobDefinitionPage = new PageImpl<>(List.of(jobDefinition));
+		when(jobDefinitionService.getAllPaged(page, pageSize)).thenReturn(jobDefinitionPage);
+		
+		final ReadJobDefinitionDto readJobDefinitionDto = mock();
+		when(jobDefinitionMapper.map(jobDefinition)).thenReturn(readJobDefinitionDto);
+		
+		final Page<ReadJobDefinitionDto> result = jobController.getAll(page, pageSize);
+		
+		assertEquals(List.of(readJobDefinitionDto), result.getContent());
 	}
 }

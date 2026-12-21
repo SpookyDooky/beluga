@@ -2,6 +2,8 @@ package com.beluga.persistence.repository;
 
 import com.beluga.model.job_definition.JobDefinition;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
@@ -27,5 +29,7 @@ public interface JobDefinitionRepository extends CrudRepository<JobDefinition, L
     Optional<JobDefinition> findAndLockByIdForUpdate(@Param("id") Long id);
 
     void deleteByName(String name);
+
+    Page<JobDefinition> findAll(Pageable pageable);
 }
 

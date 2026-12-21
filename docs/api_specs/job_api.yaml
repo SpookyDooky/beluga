@@ -4,6 +4,34 @@ info:
   version: '1.0'
 paths:
   /jobs:
+    get:
+      description: Returns a page of all jobs, ordered by id.
+      tags:
+        - Job
+      parameters:
+        - in: query
+          name: page
+          required: true
+          schema:
+            type: integer
+            example: 0
+          description: Page index, starting at 0
+        - in: query
+          name: size
+          required: true
+          schema:
+            type: integer
+            example: 50
+          description: Page size
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedJobs"
+        400:
+          description: The page or size parameter is missing or invalid
     post:
       description: Creates a new job
       tags:
@@ -378,6 +406,99 @@ components:
           example: 123
       required:
         - id
+
+    PaginatedJobs:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: "#/components/schemas/job"
+        pageable:
+          $ref: "#/components/schemas/Pageable"
+        totalPages:
+          type: integer
+          example: 10
+        totalElements:
+          type: integer
+          example: 500
+        last:
+          type: boolean
+          example: false
+        size:
+          type: integer
+          example: 50
+        number:
+          type: integer
+          example: 1
+        sort:
+          $ref: "#/components/schemas/Sort"
+        numberOfElements:
+          type: integer
+          example: 50
+        first:
+          type: boolean
+          example: false
+        empty:
+          type: boolean
+          example: false
+      required:
+        - content
+        - pageable
+        - totalPages
+        - totalElements
+        - last
+        - size
+        - number
+        - sort
+        - numberOfElements
+        - first
+        - empty
+
+    Pageable:
+      type: object
+      properties:
+        sort:
+          $ref: "#/components/schemas/Sort"
+        pageNumber:
+          type: integer
+          example: 0
+        pageSize:
+          type: integer
+          example: 50
+        offset:
+          type: integer
+          example: 0
+        paged:
+          type: boolean
+          example: true
+        unpaged:
+          type: boolean
+          example: false
+      required:
+        - sort
+        - pageNumber
+        - pageSize
+        - offset
+        - paged
+        - unpaged
+
+    Sort:
+      type: object
+      properties:
+        sorted:
+          type: boolean
+          example: true
+        unsorted:
+          type: boolean
+          example: false
+        empty:
+          type: boolean
+          example: false
+      required:
+        - sorted
+        - unsorted
+        - empty
 
     errorResponse:
       type: object
