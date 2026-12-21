@@ -10,6 +10,9 @@ import com.beluga.persistence.repository.JobDefinitionRepository;
 import com.beluga.service.exception.JobDefinitionNotFoundException;
 import com.beluga.service.task.TaskDefinitionService;
 import com.beluga.service.task.TaskExecutionService;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -205,5 +208,15 @@ public class JobDefinitionService {
     @Transactional
     public String getNameById(final Long id) {
         return getById(id).getName();
+    }
+
+    @Transactional(propagation = MANDATORY)
+    public Page<JobDefinition> getAllPaged(final int page,
+                                           final int pageSize) {
+        return repository.findAll(PageRequest.of(
+                page,
+                pageSize,
+                Sort.by("id")
+        ));
     }
 }
