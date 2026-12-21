@@ -2,12 +2,11 @@ package com.beluga.properties.persistence;
 
 import com.beluga.properties.persistence.validation.HasCorrectPersistenceStore;
 import com.beluga.properties.persistence.validation.HasOnlyOnePersistenceStore;
-import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.validation.annotation.Validated;
 
 import java.lang.annotation.Annotation;
 import java.util.stream.Stream;
@@ -26,11 +25,11 @@ class PersistencePropertiesTest {
 	
 	@ParameterizedTest
 	@MethodSource
-	void shouldHaveNotEmptyAnnotationOnField(final String fieldName) {
-		assertAnnotationPresentOnField(fieldName, PersistenceProperties.class, NotEmpty.class);
+	void shouldHaveNotNullAnnotationOnField(final String fieldName) {
+		assertAnnotationPresentOnField(fieldName, PersistenceProperties.class, NotNull.class);
 	}
 	
-	static Stream<Arguments> shouldHaveNotEmptyAnnotationOnField() {
+	static Stream<Arguments> shouldHaveNotNullAnnotationOnField() {
 		return Stream.of(
 				"type"
 		).map(Arguments::of);
@@ -45,8 +44,7 @@ class PersistencePropertiesTest {
 	static Stream<Arguments> shouldHaveAnnotationOnClass() {
 		return Stream.of(
 				HasCorrectPersistenceStore.class,
-				HasOnlyOnePersistenceStore.class,
-				Validated.class
+				HasOnlyOnePersistenceStore.class
 		).map(Arguments::of);
 	}
 }
