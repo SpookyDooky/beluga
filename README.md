@@ -45,8 +45,8 @@ storage, persistence, API reference, and deployment:
 - [ ] improve 400 responses with explanations of which field is configured incorrectly
 - [x] user-agent rotation
 - [x] proxy rotation
-- [ ] configurable respecting of robots.txt
-- [ ] many bug fixes
+- [x] API authentication
+- [x] many bug fixes
 
 ## Contributing
 See **[CONTRIBUTING.md](CONTRIBUTING.md)**
