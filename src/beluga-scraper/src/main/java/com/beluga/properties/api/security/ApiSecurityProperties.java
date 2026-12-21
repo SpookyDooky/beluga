@@ -16,4 +16,8 @@ public class ApiSecurityProperties {
     public void setKey(final String key) {
         this.key = key;
     }
+
+    public boolean hasKey() {
+        return key != null;
+    }
 }
