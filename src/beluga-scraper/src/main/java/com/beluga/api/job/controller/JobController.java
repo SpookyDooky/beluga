@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 import static com.beluga.logging.ContextKeys.*;
-import static com.beluga.logging.ContextKeys.PAGE_SIZE;
 
 @RestController
 @RequestMapping("/jobs")
