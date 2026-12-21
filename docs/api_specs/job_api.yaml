@@ -2,6 +2,10 @@ openapi: 3.0.0
 info:
   title: Job's REST API
   version: '1.0'
+# Requests need an API key only when beluga.api.security.key is configured.
+security:
+  - bearerAuth: []
+  - {}
 paths:
   /jobs:
     get:
@@ -32,6 +36,8 @@ paths:
                 $ref: "#/components/schemas/PaginatedJobs"
         400:
           description: The page or size parameter is missing or invalid
+        401:
+          $ref: "#/components/responses/Unauthorized"
     post:
       description: Creates a new job
       tags:
@@ -55,6 +61,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/errorResponse"
+        401:
+          $ref: "#/components/responses/Unauthorized"
   /jobs/{jobId}:
     get:
       description: Retrieve a job
@@ -74,6 +82,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/job"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: NOT FOUND
     put:
@@ -106,10 +116,29 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/errorResponse"
+        401:
+          $ref: "#/components/responses/Unauthorized"
         404:
           description: NOT FOUND
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: The API key configured in `beluga.api.security.key`.
+
+  responses:
+    Unauthorized:
+      description: >
+        The request has no API key or a wrong one. Only returned when `beluga.api.security.key` is configured.
+        The body is empty.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer
+
   schemas:
 
     createJob:
