@@ -8,7 +8,7 @@ import org.springframework.validation.annotation.Validated;
 public class ApiProperties {
 
     @Valid
-    private ApiSecurityProperties security;
+    private ApiSecurityProperties security = new ApiSecurityProperties();
 
     public ApiSecurityProperties getSecurity() {
         return security;

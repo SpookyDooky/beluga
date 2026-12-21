@@ -17,7 +17,7 @@ import java.util.List;
 public class BelugaScraperProperties {
 
 	@Valid
-	private ApiProperties api;
+	private ApiProperties api = new ApiProperties();
 	@Valid
 	private HttpProperties http = new HttpProperties();
 
