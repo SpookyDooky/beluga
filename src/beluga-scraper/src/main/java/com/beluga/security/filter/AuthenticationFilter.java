@@ -21,6 +21,7 @@ public class AuthenticationFilter extends OncePerRequestFilter {
     private final byte[] key;
 
     public AuthenticationFilter(final String key) {
+        super();
         this.key = key.getBytes(StandardCharsets.UTF_8);
     }
 
