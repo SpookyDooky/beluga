@@ -10,5 +10,6 @@ public sealed interface ExtractionTypeProperties permits
         DescriptionListExtractionConfigurationProperties,
         HtmlExtractionConfigurationProperties,
         ImageExtractionConfigurationProperties,
+        JsonExtractionConfigurationProperties,
         TextExtractionConfigurationProperties {
 }
