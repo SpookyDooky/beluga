@@ -1,6 +1,9 @@
 package com.beluga.properties.scraping.extraction_configuration;
 
+import com.beluga.model.job_definition.configuration.scraping_configuration.ExtractionType;
 import jakarta.validation.constraints.NotBlank;
+
+import static com.beluga.model.job_definition.configuration.scraping_configuration.ExtractionType.ATTRIBUTE;
 
 /**
  * Extracts the value of an attribute of the selected element.
@@ -47,5 +50,10 @@ public final class AttributeExtractionConfigurationProperties implements Extract
 
     public void setAttribute(final String attribute) {
         this.attribute = attribute;
+    }
+
+    @Override
+    public ExtractionType getType() {
+        return ATTRIBUTE;
     }
 }

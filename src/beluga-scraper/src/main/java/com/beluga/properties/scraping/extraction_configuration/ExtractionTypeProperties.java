@@ -1,5 +1,7 @@
 package com.beluga.properties.scraping.extraction_configuration;
 
+import com.beluga.model.job_definition.configuration.scraping_configuration.ExtractionType;
+
 /**
  * Properties for a single extraction type. Exactly one of these is configured per {@link ExtractionConfigurationProperties}.
  * <p>
@@ -12,4 +14,6 @@ public sealed interface ExtractionTypeProperties permits
         ImageExtractionConfigurationProperties,
         JsonExtractionConfigurationProperties,
         TextExtractionConfigurationProperties {
+
+    ExtractionType getType();
 }
