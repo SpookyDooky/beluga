@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingFormat.HTML;
@@ -22,7 +23,7 @@ public class ScrapingProperties {
 	@NotBlank
 	private String itemSelector;
 	private boolean storeSource = true;
-	private List<@Valid ExtractionConfigurationProperties> dataPoints;
+	private List<@Valid ExtractionConfigurationProperties> dataPoints = new ArrayList<>();
 
 	public ScrapingFormat getFormat() {
 		return format;
