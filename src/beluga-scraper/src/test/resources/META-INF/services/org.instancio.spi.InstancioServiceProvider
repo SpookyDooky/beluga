@@ -1,2 +1,4 @@
 com.beluga.instancio.InstancioUrlProvider
 com.beluga.instancio.InstancioWriteExtractionConfigurationDtoProvider
+com.beluga.instancio.InstancioScrapingFormatProvider
+com.beluga.instancio.InstancioWriteExtractionTypeProvider
