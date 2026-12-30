@@ -12,6 +12,7 @@ import com.beluga.logging.CloseableContext;
 import com.beluga.logging.ContextLogger;
 import com.beluga.model.event.storable.payload.JsonPayload;
 import com.beluga.model.event.storable.payload.StringPayload;
+import com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingFormat;
 import com.beluga.scraping.ScrapingService;
 import com.beluga.scraping.model.ScrapingResult;
 import com.beluga.util.TimingService;
@@ -86,7 +87,15 @@ public class Worker {
         applicationEventPublisher.publishEvent(TaskResultEvent.of(task, "data.json", new JsonPayload(scrapingResult.getResult())));
 
         if (task.getScrapingConfiguration().isStoreSource()) {
-            applicationEventPublisher.publishEvent(TaskResultEvent.of(task, "source.html", new StringPayload(scrapingResult.getRawPage())));
+            final String sourceFileName = getSourceFileName(task.getScrapingConfiguration().getFormat());
+            applicationEventPublisher.publishEvent(TaskResultEvent.of(task, sourceFileName, new StringPayload(scrapingResult.getRawPage())));
         }
+    }
+
+    private String getSourceFileName(final ScrapingFormat format) {
+        return switch (format) {
+            case HTML -> "source.html";
+            case JSON -> "source.json";
+        };
     }
 }
