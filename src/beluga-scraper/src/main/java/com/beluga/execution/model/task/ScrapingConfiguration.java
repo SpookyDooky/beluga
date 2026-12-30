@@ -1,6 +1,7 @@
 package com.beluga.execution.model.task;
 
 import com.beluga.execution.model.task.extraction_configuration.ExtractionConfiguration;
+import com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingFormat;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.List;
 public class ScrapingConfiguration {
 
 	private Long id;
+	private ScrapingFormat format;
 	private String itemSelector;
 	private boolean storeSource;
 	private final List<ExtractionConfiguration> extractionConfigurations = new ArrayList<>();
@@ -18,6 +20,14 @@ public class ScrapingConfiguration {
 	
 	public void setId(final Long id) {
 		this.id = id;
+	}
+	
+	public ScrapingFormat getFormat() {
+		return format;
+	}
+	
+	public void setFormat(final ScrapingFormat format) {
+		this.format = format;
 	}
 	
 	public String getItemSelector() {

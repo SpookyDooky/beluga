@@ -5,5 +5,6 @@ public enum ExtractionType {
     ATTRIBUTE,
     IMAGE,
     HTML,
-    DESCRIPTION_LIST
+    DESCRIPTION_LIST,
+    JSON
 }
