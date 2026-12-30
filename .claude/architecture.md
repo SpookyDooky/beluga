@@ -33,9 +33,11 @@ Beluga is a general-purpose web scraping engine: a Spring Boot 4.1 / Java 21 ser
   startup and replaces any job with the same name. It does not start them; starting a job is always a manual action
   ([§4](#4-data-flow)).
 - **A job** is a scraping configuration (an item selector plus extraction rules) and a set of URLs called *tasks*.
-- **Starting a job** creates an *execution*. Every active task URL is fetched and parsed with jsoup at a rate-limited pace, and the
-  configured data points are extracted from each item on the page.
-- **Results** (`data.json` and `source.html` per task) are written to the file system or S3-compatible storage.
+- **Starting a job** creates an *execution*. Every active task URL is fetched and parsed at a rate-limited pace (with
+  jsoup for the `HTML` format, with Jackson for the `JSON` format), and the configured data points are extracted from
+  each item on the page.
+- **Results** (`data.json` and `source.html` or `source.json` per task) are written to the file system or
+  S3-compatible storage.
 - **Run state**: task statuses live in the database. A run claims its tasks from there in batches and ends when the
   execution has no ACTIVE task left. Only the run's configuration snapshot lives in memory, and execution runs in a
   **single instance**.
@@ -124,7 +126,7 @@ calls ([§4.3](#43-execution-event-driven)).
 | `execution/service/job` | `JobExecutorService` (claiming, dispatch and completion), `JobEventHandler` (job status), `JobScheduler` (restart recovery). |
 | `execution/service/worker` | `Worker` (one task per async call); `rate_limiting/JitterRateLimiter`. |
 | `execution/event/**` | Job, task and task-result events ([§4.4](#44-event-catalogue)). |
-| `scraping` | `ScrapingService` (extraction) and `model/ScrapingResult`. |
+| `scraping` | `ScrapingService` (extraction), `model/ScrapingResult`, and `validation` with `@ValidJsonPath`, which the API DTOs and the properties share. |
 | `http` | `service/HttpService`: HTTP fetch with jsoup plus `RequestActivity` events. `model/HttpResult`: the response (status, final URI, content type, body). |
 | `result_storage` | `ResultStorageService`, `ResultDataStoreProvider` (abstract), `NamespaceFactory`, `json/` (JSON plus dotted-key nesting), `file_system/`, `s3/`, `config/conditionals` (`@IsFileSystemResultStorage`, `@IsS3ResultStorage`). |
 | `activity_logging` | Activity events and the `activity_log` table. The subpackage is spelled **`activitiy`**; don't "fix" it piecemeal. |
@@ -150,7 +152,7 @@ The same concepts exist in four separate type hierarchies, connected by MapStruc
 | JPA entities | `model/`, `execution/model/task` | `JobDefinition`, `JobExecution`, `TaskDefinition`, `TaskExecution`, `*ExtractionDefinition` | Persisted |
 | Runtime snapshot | `execution/model` | `Job`, `Task`, `*ExtractionConfiguration` | `Job`: one execution run; `Task`: one claimed task. In memory |
 
-**Extraction types** (`ATTRIBUTE`, `DESCRIPTION_LIST`, `HTML`, `IMAGE`, `TEXT`) are mirrored in every layer, and each layer
+**Extraction types** (`ATTRIBUTE`, `DESCRIPTION_LIST`, `HTML`, `IMAGE`, `JSON`, `TEXT`) are mirrored in every layer, and each layer
 dispatches on type differently:
 
 | Layer | Type representation | Dispatch |
@@ -160,7 +162,7 @@ dispatches on type differently:
 | Entity | `@Inheritance(JOINED)`, `@DiscriminatorColumn("type")`, read-only `type` field | Hibernate |
 | DTO ↔ entity | — | MapStruct `@SubclassMapping`, `subclassExhaustiveStrategy = RUNTIME_EXCEPTION` (`ExtractionDefinitionMapper`) |
 | Entity → runtime | — | MapStruct `@SubclassMapping` (`mapper/task/configuration/extraction_configuration/ExtractionConfigurationMapper`) |
-| Runtime | Plain abstract `ExtractionConfiguration` (not sealed) | Pattern `switch` with `default -> IllegalArgumentException` in `ScrapingService` |
+| Runtime | Plain abstract `ExtractionConfiguration` (not sealed) | Pattern `switch` with `default -> IllegalArgumentException` in `ScrapingService` for HTML; an `instanceof JsonExtractionConfiguration` check for JSON |
 
 Fields per type:
 
@@ -171,6 +173,12 @@ Fields per type:
 | HTML | `selector`, `field` |
 | TEXT | `selector`, `field` |
 | IMAGE | none. A no-op at runtime ([§3.4](#34-scraping)). |
+| JSON | `path` (JSONPath), `field`. Only in jobs with the `JSON` format. |
+
+**Scraping format.** `ScrapingFormat` (`HTML` default, `JSON`) is on every layer of the scraping configuration. It
+decides what `itemSelector` means (CSS selector or JSONPath) and which data points are allowed: `JSON` data points if,
+and only if, the format is `JSON`. Both rules are checked by `@ValidScrapingFormat` (write DTO) and
+`@HasValidScrapingFormat` (properties).
 
 ### 3.2 Domain / persistence model
 
@@ -275,7 +283,8 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
   deactivation.
 
 **Migrations:** a baseline `V1.0.0__beluga_base_line.sql` per backend, plus `V1.0.1` (SQLite only, foreign key fix) and
-`V1.0.2` (both backends, `scraping_definition.store_source`, default `true`).
+`V1.0.2` (both backends, `scraping_definition.store_source`, default `true`). `V1.1.2` (both backends) adds
+`scraping_definition.format` (default `'HTML'`) and the `json_extraction_definition` table.
 
 - **Tables:** `execution_definition`, `scraping_definition`, `job_definition` (name UNIQUE), `job_execution`,
   `task_definition`, `task_execution`, `result_file`, `activity_log`, `extraction_definition`, plus one table per
@@ -347,9 +356,23 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 
   `dt`/`dd` pairs wrapped in a `<div>` are not found.
 
+- **JSON format** (`scrapeJson`):
+  - Accepted content types are `application/json`, `application/*+json`, or no `Content-Type`. Anything else, an empty
+    body or invalid JSON (trailing content included) throws `IllegalStateException`, so the task FAILS.
+  - The body is parsed by a `JsonMapper` owned by `ScrapingService`, with `USE_BIG_DECIMAL_FOR_FLOATS` so decimals keep
+    their exact value. It is not the Spring `ObjectMapper` bean, which writes results.
+  - Paths are compiled and read by Jayway JsonPath with its Jackson 3 provider. `json-path.version` in the parent POM
+    overrides the version of Spring Boot, because Jackson 3 is only supported since 3.0.0. `JsonPathValidator` requires
+    the leading `$`, which the library would otherwise add itself.
+  - Every match of `itemSelector` is one item. Elements selected by a trailing `[*]` are used as they are. Without it,
+    matches must be objects: missing or `null` gives no items, and an array or a scalar throws.
+  - Each JSON data point stores its value converted to plain Java values (`Map`, `List`, `String`, number, `Boolean`). A
+    path that isn't definite (a wildcard, for example) always gives a `List`; otherwise a missing value is stored as `null`.
+  - The raw page is the received body decoded with the response charset (UTF-8 when there is none), not re-serialized.
+
 - **Output per task:** `Worker` publishes a `TaskResultEvent` with key `data.json` (`JsonPayload` of the item list),
-  and one with key `source.html` (`StringPayload` of the page) only when the scraping configuration's `storeSource` is
-  `true` (the default).
+  and one with key `source.html` (`HTML`) or `source.json` (`JSON`) holding the `StringPayload` of the page, only when
+  the scraping configuration's `storeSource` is `true` (the default).
 
 ### 3.5 Result storage
 
@@ -396,9 +419,9 @@ beluga
     ├── name               @NotBlank
     ├── url                urls[] | url-file      (urls wins when non-empty)
     ├── execution          tasks-per-second (double, @Positive, default 1)
-    └── scraping           item-selector (@NotBlank), store-source (default true),
-                           data-points[] → ExtractionConfigurationProperties
-                           exactly one of: text | html | attribute | image | description-list
+    └── scraping           format (HTML | JSON, default HTML), item-selector (@NotBlank, @HasValidScrapingFormat),
+                           store-source (default true), data-points[] → ExtractionConfigurationProperties
+                           exactly one of: text | html | attribute | image | description-list | json
                            (@HasExactlyOneExtractionConfiguration; per-type @NotBlank/@NotEmpty)
 ```
 
@@ -465,7 +488,7 @@ try (final CloseableContext ignored = logger.with(JOB_EXECUTION_ID, task.getJob(
 | GET | `/jobs/{jobId}/executions/{executionId}/results?page&size` | `ResultsController` | `Page<TaskResultDto>`, unsorted. |
 | GET | `.../executions/{executionId}/tasks/{taskId}/results` | `ResultsController` | `taskId` = **TaskExecution** id. |
 | GET | `.../tasks/{taskId}/results/files` | `ResultsController` | File metadata. |
-| GET | `.../tasks/{taskId}/results/files/download?fileName=` | `ResultsController` | Raw bytes. `fileName` must match a stored key exactly (`data.json`, `source.html`). |
+| GET | `.../tasks/{taskId}/results/files/download?fileName=` | `ResultsController` | Raw bytes. `fileName` must match a stored key exactly (`data.json`, `source.html`, `source.json`). |
 
 | GET | `/actuator/health` \| `/liveness` \| `/readiness` | Spring Boot Actuator | 200 with status `UP`, or 503. No details (the root also lists `groups`). Overall health includes `db` and `diskSpace`; liveness and readiness use Spring's defaults (application state only, no `db`). |
 
@@ -489,7 +512,7 @@ try (final CloseableContext ignored = logger.with(JOB_EXECUTION_ID, task.getJob(
 **Create job.** `JobController.create` (`@Transactional`):
 
 1. Bean validation runs on `@Valid` and cascades into `execution` and `scraping`, including the field name rules of
-   `@HasValidFieldNames`.
+   `@HasValidFieldNames` and the format rules of `@ValidScrapingFormat`.
 2. `JobNameValidator` checks `existsByName`, and a duplicate throws `IllegalArgumentException`, which becomes 400. The
    DB unique constraint is the backstop.
 3. `JobDefinitionMapper.map(dto)` maps the DTO and saves it, cascading.
@@ -567,7 +590,7 @@ save leaves the job deleted.
 | 3 | Creates a `JitterRateLimiter(tasksPerSecond)` and picks a batch size of about a tenth of a second of tasks (`ceil(tasksPerSecond / 10)`, between 1 and 250). Then, in a loop: `acquire(…)`, which ends early when the run has no claimed task left and the execution has no PLANNED task left (see [§4.5](#45-concurrency-and-in-memory-state)), in which case the loop ends. Only after the wait, when its claimed tasks are used up, `TaskExecutionService.claimNextPlannedTasks` claims the execution's unlocked PLANNED tasks with the lowest ids, up to the batch size, in its own transaction (an id-only `SELECT … FOR NO KEY UPDATE SKIP LOCKED`, one update to ACTIVE, and one select of their URLs into `ClaimedTask`s, so no entities are loaded). If there are none, the loop ends. Otherwise it builds the `Task` for the next claimed task from the `Job`'s snapshot (`TaskMapper`), and calls `Worker.execute(task)`. Claiming after the wait means a pause or stop during a long wait never leaves a claimed task undispatched. | same |
 | 4 | `Worker.execute` (`@Async`) establishes the MDC, then publishes `TaskStartedEvent` → `TaskExecutionEventHandler#onTaskStarted` (ACTIVE plus `executedAt`), and an `ActivityEvent(TaskStartedActivity)`. | async worker; status update is synchronous and transactional |
 | 5 | `ScrapingService.scrape` → `HttpService` (publishes `RequestActivity`). | worker |
-| 6 | Publishes `TaskResultEvent` for `data.json` and, when `storeSource` is on, for `source.html` → `ResultStorageService` (`@Async`) → provider → `TaskResultStoredEvent` → `TaskExecutionEventHandler#onTaskResultStored` (`@Async`) inserts a `ResultFile`. | async |
+| 6 | Publishes `TaskResultEvent` for `data.json` and, when `storeSource` is on, for `source.html` or `source.json` → `ResultStorageService` (`@Async`) → provider → `TaskResultStoredEvent` → `TaskExecutionEventHandler#onTaskResultStored` (`@Async`) inserts a `ResultFile`. | async |
 | 7 | Publishes `ActivityEvent(TaskCompletedActivity)`, then `TaskCompletedEvent` → `TaskExecutionEventHandler#onTaskCompleted` (synchronous, COMPLETED). | worker |
 | 7' | **On any exception in 4–7:** the error is logged, then `TaskFailedEvent` → `onTaskFailed` (synchronous, FAILED). No result events and no failure activity. | worker |
 | 8 | Once no PLANNED task is left, `waitForAllTasksToFinish` checks every **100 ms** whether the execution still has an ACTIVE task (`TaskExecutionService.hasTasksWithStatus`, an `exists` query on the `(job_execution_id, status)` index), until it has none. | job thread |

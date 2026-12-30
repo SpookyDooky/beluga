@@ -29,9 +29,11 @@ it. Replacing a job also removes the records of its previous executions, and the
   * [Execution configuration](#execution-configuration)
     * [beluga.jobs[].execution.tasks-per-second](#belugajobsexecutiontasks-per-second)
   * [Scraping configuration](#scraping-configuration)
+    * [beluga.jobs[].scraping.format](#belugajobsscrapingformat)
     * [beluga.jobs[].scraping.item-selector](#belugajobsscrapingitem-selector)
     * [beluga.jobs[].scraping.store-source](#belugajobsscrapingstore-source)
   * [Data point configuration](#data-point-configuration)
+    * [Supported data points per format](#supported-data-points-per-format)
     * [beluga.jobs[].scraping.data-points[]](#belugajobsscrapingdata-points)
   * [Attribute data point configuration](#attribute-data-point-configuration)
     * [beluga.jobs[].scraping.data-points[].attribute.selector](#belugajobsscrapingdata-pointsattributeselector)
@@ -46,6 +48,10 @@ it. Replacing a job also removes the records of its previous executions, and the
     * [beluga.jobs[].scraping.data-points[].html.field](#belugajobsscrapingdata-pointshtmlfield)
   * [Image data point configuration](#image-data-point-configuration)
     * [beluga.jobs[].scraping.data-points[].image](#belugajobsscrapingdata-pointsimage)
+  * [JSON data point configuration](#json-data-point-configuration)
+    * [JSONPath syntax](#jsonpath-syntax)
+    * [beluga.jobs[].scraping.data-points[].json.path](#belugajobsscrapingdata-pointsjsonpath)
+    * [beluga.jobs[].scraping.data-points[].json.field](#belugajobsscrapingdata-pointsjsonfield)
   * [Text data point configuration](#text-data-point-configuration)
     * [beluga.jobs[].scraping.data-points[].text.selector](#belugajobsscrapingdata-pointstextselector)
     * [beluga.jobs[].scraping.data-points[].text.field](#belugajobsscrapingdata-pointstextfield)
@@ -86,26 +92,52 @@ Configure either `urls` or `url-file`. When `urls` contains at least one URL, `u
 
 ## Scraping configuration
 
+### `beluga.jobs[].scraping.format`
+- **Type:** `HTML` or `JSON`
+- **Required:** false
+- **Default:** `HTML`
+- **Description:** The format of the pages. It decides how `item-selector` is read and which data points are allowed,
+  see [Supported data points per format](#supported-data-points-per-format).
+
 ### `beluga.jobs[].scraping.item-selector`
 - **Type:** string
 - **Required:** true
-- **Description:** CSS selector for an element
+- **Description:** Selects the items to extract data from.
+  - `HTML`: a CSS selector. Every matching element is an item.
+  - `JSON`: a [JSONPath](#jsonpath-syntax) such as `$.data.products[*]`. Every match is an item, so end the
+    path with `[*]` to get one item per array element. A path to an object, such as `$` for the whole response, gives
+    one item. A missing or `null` value gives no items.
+- **Constraints:** Must not be blank, and must be a valid JSONPath for `JSON`. A JSON job fails a task when
+  an item selector that doesn't end with `[*]` selects anything other than an object.
 
 ### `beluga.jobs[].scraping.store-source`
 - **Type:** boolean
 - **Required:** false
 - **Default:** true
-- **Description:** Whether the source document of each task is stored as `source.html` next to `data.json`. Set it to
-  `false` to save storage when you only need the extracted data.
+- **Description:** Whether the source document of each task is stored next to `data.json`: as `source.html` for
+  `HTML`, and as `source.json` for `JSON`. Set it to `false` to save storage when you only need the extracted data.
 
 ## Data point configuration
+
+### Supported data points per format
+The [format](#belugajobsscrapingformat) of a job decides which data points it can use. Using a data point that the
+format does not support fails startup.
+
+| Data point | `HTML` | `JSON` |
+|---|---|---|
+| [`attribute`](#attribute-data-point-configuration) | ✓ | |
+| [`description-list`](#description-list-data-point-configuration) | ✓ | |
+| [`html`](#html-data-point-configuration) | ✓ | |
+| [`image`](#image-data-point-configuration) | ✓ | |
+| [`json`](#json-data-point-configuration) | | ✓ |
+| [`text`](#text-data-point-configuration) | ✓ | |
 
 ### `beluga.jobs[].scraping.data-points[]`
 - **Type:** list
 - **Description:** The data to extract from each item. Each data point configures **exactly one** of the extraction
-  types below by setting its block: `attribute`, `description-list`, `html`, `image` or `text`. There is no separate
-  `type` property. Configuring no block, or more than one block, in the same data point fails startup with a message
-  such as `Exactly one of [attribute, description-list, html, image, text] must be configured, but found: [html, text]`.
+  types below by setting its block: `attribute`, `description-list`, `html`, `image`, `json` or `text`. There is no
+  separate `type` property. Configuring no block, or more than one block, in the same data point fails startup with a
+  descriptive error.
 
 ## Attribute data point configuration
 Extracts the value of an attribute of the selected element.
@@ -168,6 +200,38 @@ Extracts the HTML of the selected element.
 - **Type:** empty block
 - **Description:** Extracts an image. It has no settings, so configure it as an empty block: `image: {}`
 
+## JSON data point configuration
+Extracts a value from a JSON item. Only allowed, and required, when the format is `JSON`. The value keeps its JSON type
+(string, number, boolean, object or array), and a path to a single value that isn't found is stored as `null`.
+
+JSON responses are fetched from `application/json` or `application/*+json` content types, or when the content type is
+missing. Any other content type, or a body that isn't valid JSON, fails the task.
+
+### JSONPath syntax
+Item selectors and paths of JSON jobs are JSONPaths as supported by [Jayway JsonPath](https://github.com/json-path/JsonPath).
+They must start with `$`: the response for `item-selector`, the item for `path`. The most common syntax:
+
+| Syntax | Selects |
+|---|---|
+| `$` | The root |
+| `.name` or `['some-name']` | A property |
+| `[0]` | An array element, counted from 0 |
+| `[*]` | All elements of an array, or all property values of an object |
+| `[?(@.price > 10)]` | The array elements that match a filter |
+
+### `beluga.jobs[].scraping.data-points[].json.path`
+- **Type:** string
+- **Required:** true
+- **Description:** [JSONPath](#jsonpath-syntax) of the value to extract, where `$` is the item, such as
+  `$.price` or `$.images[0].url`. A path that can match several values, such as `$.images[*].url`, always gives a list of all matches,
+  which is empty when there are none.
+- **Constraints:** Must be a valid JSONPath
+
+### `beluga.jobs[].scraping.data-points[].json.field`
+- **Type:** string
+- **Required:** true
+- **Description:** Name of the property in the results
+
 ## Text data point configuration
 Extracts the text of the selected element.
 
@@ -210,4 +274,23 @@ beluga:
               data-points:
                 - dt-value: Color
                   field: color
+```
+
+A job that scrapes a JSON API:
+```yaml
+beluga:
+  jobs:
+    - name: json_job_name
+      url:
+        url-file: "/mounted/file_containing_api_urls.txt"
+      scraping:
+        format: JSON
+        item-selector: "$.data.products[*]"
+        data-points:
+          - json:
+              path: "$.name"
+              field: name
+          - json:
+              path: "$.price.amount"
+              field: price
 ```

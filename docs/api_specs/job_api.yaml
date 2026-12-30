@@ -203,17 +203,30 @@ components:
     createScrapingConfiguration:
       type: object
       properties:
+        format:
+          type: string
+          enum:
+            - HTML
+            - JSON
+          default: HTML
+          description: >
+            The format of the pages. It decides how `itemSelector` is read and which data points are allowed: `JSON`
+            jobs only use `JSON` data points, and `HTML` jobs use all other types. A mismatch is rejected with a 400.
         itemSelector:
           type: string
           example: main#content
-          description: Css selector
+          description: >
+            Must not be empty. For `HTML`, a CSS selector. For `JSON`, a JSONPath such as `$.data.products[*]`,
+            starting with `$`, where every match is an item. A path that
+            doesn't end with `[*]` must select an object.
         storeSource:
           type: boolean
           default: true
           example: true
           description: >
-            Whether the source document of each task is stored as `source.html` next to `data.json`. Turn it off to
-            save storage. A change applies to the next execution, not to one that is already running.
+            Whether the source document of each task is stored next to `data.json`, as `source.html` for `HTML` and
+            as `source.json` for `JSON`. Turn it off to save storage. A change applies to the next execution, not to
+            one that is already running.
         dataPoints:
           type: array
           items:
@@ -222,6 +235,7 @@ components:
               - $ref: "#/components/schemas/writeDescriptionListExtractionConfigurationDto"
               - $ref: "#/components/schemas/writeHtmlExtractionConfigurationDto"
               - $ref: "#/components/schemas/writeImageExtractionConfigurationDto"
+              - $ref: "#/components/schemas/writeJsonExtractionConfigurationDto"
               - $ref: "#/components/schemas/writeTextExtractionConfigurationDto"
             discriminator:
               propertyName: type
@@ -241,14 +255,19 @@ components:
         id:
           type: integer
           example: 123
+        format:
+          type: string
+          enum:
+            - HTML
+            - JSON
         itemSelector:
           type: string
           example: main#content
-          description: Css selector
+          description: A CSS selector for `HTML`, a JSONPath for `JSON`.
         storeSource:
           type: boolean
           example: true
-          description: Whether the source document of each task is stored as `source.html`.
+          description: Whether the source document of each task is stored as `source.html` or `source.json`.
         dataPoints:
           type: array
           items:
@@ -257,12 +276,14 @@ components:
               - $ref: "#/components/schemas/readDescriptionListExtractionConfigurationDto"
               - $ref: "#/components/schemas/readHtmlExtractionConfigurationDto"
               - $ref: "#/components/schemas/readImageExtractionConfigurationDto"
+              - $ref: "#/components/schemas/readJsonExtractionConfigurationDto"
               - $ref: "#/components/schemas/readTextExtractionConfigurationDto"
             discriminator:
               propertyName: type
           minItems: 1
       required:
         - id
+        - format
         - itemSelector
         - storeSource
         - dataPoints
@@ -402,6 +423,40 @@ components:
       type: object
       allOf:
         - $ref: "#/components/schemas/writeImageExtractionConfigurationDto"
+      properties:
+        id:
+          type: integer
+          example: 123
+      required:
+        - id
+
+    writeJsonExtractionConfigurationDto:
+      type: object
+      description: >
+        Only allowed when the format is `JSON`. The value keeps its JSON type, and a path to a single value
+        that isn't found is stored as `null`.
+      properties:
+        type:
+          type: string
+          enum:
+            - JSON
+        path:
+          type: string
+          example: $.price
+          description: >
+            JSONPath of the value to extract, where `$` is the item. A path that can match several
+            values, such as one with `[*]`, always gives a list.
+        field:
+          type: string
+      required:
+        - type
+        - path
+        - field
+
+    readJsonExtractionConfigurationDto:
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/writeJsonExtractionConfigurationDto"
       properties:
         id:
           type: integer
