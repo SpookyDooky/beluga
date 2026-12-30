@@ -27,15 +27,20 @@ public class ExtractionConfigurationProperties {
     @Valid
     private ImageExtractionConfigurationProperties image;
     @Valid
+    private JsonExtractionConfigurationProperties json;
+    @Valid
     private TextExtractionConfigurationProperties text;
 
     public Map<String, ExtractionTypeProperties> getExtractionTypesByName() {
         final Map<String, ExtractionTypeProperties> extractionTypes = new LinkedHashMap<>();
+
         extractionTypes.put("attribute", attribute);
         extractionTypes.put("description-list", descriptionList);
         extractionTypes.put("html", html);
         extractionTypes.put("image", image);
+        extractionTypes.put("json", json);
         extractionTypes.put("text", text);
+
         return extractionTypes;
     }
 
@@ -87,6 +92,14 @@ public class ExtractionConfigurationProperties {
 
     public void setImage(final ImageExtractionConfigurationProperties image) {
         this.image = image;
+    }
+
+    public JsonExtractionConfigurationProperties getJson() {
+        return json;
+    }
+
+    public void setJson(final JsonExtractionConfigurationProperties json) {
+        this.json = json;
     }
 
     public TextExtractionConfigurationProperties getText() {

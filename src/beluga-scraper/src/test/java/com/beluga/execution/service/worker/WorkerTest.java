@@ -17,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 
+import static com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingFormat.JSON;
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
@@ -59,6 +60,25 @@ class WorkerTest {
 		final TaskResultEvent taskResultEvent2 = taskResultEventArgumentCaptor.getAllValues().get(1);
 		assertEquals("source.html", taskResultEvent2.getKey());
 		assertEquals(scrapingResult.getRawPage(), taskResultEvent2.getPayload().getData());
+	}
+
+	@Test
+	void shouldPublishSourceAsJsonWhenFormatIsJson() {
+		final Task task = Instancio.of(Task.class)
+				.set(field(ScrapingConfiguration::isStoreSource), true)
+				.set(field(ScrapingConfiguration::getFormat), JSON)
+				.create();
+
+		final ScrapingResult scrapingResult = mock(RETURNS_DEEP_STUBS);
+		when(scrapingService.scrape(task.getUrl(), task.getScrapingConfiguration())).thenReturn(scrapingResult);
+
+		worker.execute(task);
+
+		verify(applicationEventPublisher, times(2)).publishEvent(taskResultEventArgumentCaptor.capture());
+
+		final TaskResultEvent taskResultEvent = taskResultEventArgumentCaptor.getAllValues().get(1);
+		assertEquals("source.json", taskResultEvent.getKey());
+		assertEquals(scrapingResult.getRawPage(), taskResultEvent.getPayload().getData());
 	}
 
 	@Test

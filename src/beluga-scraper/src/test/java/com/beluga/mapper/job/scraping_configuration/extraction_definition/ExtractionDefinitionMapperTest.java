@@ -4,21 +4,25 @@ import com.beluga.api.job.dto.read.extraction_configuration.attribute.ReadAttrib
 import com.beluga.api.job.dto.read.extraction_configuration.description_list.ReadDescriptionListExtractionConfigurationDto;
 import com.beluga.api.job.dto.read.extraction_configuration.html.ReadHtmlExtractionConfigurationDto;
 import com.beluga.api.job.dto.read.extraction_configuration.image.ReadImageExtractionConfigurationDto;
+import com.beluga.api.job.dto.read.extraction_configuration.json.ReadJsonExtractionConfigurationDto;
 import com.beluga.api.job.dto.read.extraction_configuration.text.ReadTextExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.attribute.WriteAttributeExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.description_list.WriteDescriptionListExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.html.WriteHtmlExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.image.WriteImageExtractionConfigurationDto;
+import com.beluga.api.job.dto.write.extraction_configuration.json.WriteJsonExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.text.WriteTextExtractionConfigurationDto;
 import com.beluga.mapper.job.scraping_configuration.extraction_definition.attribute.AttributeExtractionDefinitionMapper;
 import com.beluga.mapper.job.scraping_configuration.extraction_definition.description_list.DescriptionListExtractionDefinitionMapper;
 import com.beluga.mapper.job.scraping_configuration.extraction_definition.html.HtmlExtractionDefinitionMapper;
 import com.beluga.mapper.job.scraping_configuration.extraction_definition.image.ImageExtractionDefinitionMapper;
+import com.beluga.mapper.job.scraping_configuration.extraction_definition.json.JsonExtractionDefinitionMapper;
 import com.beluga.mapper.job.scraping_configuration.extraction_definition.text.TextExtractionDefinitionMapper;
 import com.beluga.model.job_definition.configuration.scraping_configuration.extraction_definition.attribute.AttributeExtractionDefinition;
 import com.beluga.model.job_definition.configuration.scraping_configuration.extraction_definition.description_list.DescriptionListExtractionDefinition;
 import com.beluga.model.job_definition.configuration.scraping_configuration.extraction_definition.html.HtmlExtractionDefinition;
 import com.beluga.model.job_definition.configuration.scraping_configuration.extraction_definition.image.ImageExtractionDefinition;
+import com.beluga.model.job_definition.configuration.scraping_configuration.extraction_definition.json.JsonExtractionDefinition;
 import com.beluga.model.job_definition.configuration.scraping_configuration.extraction_definition.text.TextExtractionDefinition;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +46,8 @@ class ExtractionDefinitionMapperTest {
     private HtmlExtractionDefinitionMapper htmlExtractionDefinitionMapper;
     @Mock
     private ImageExtractionDefinitionMapper imageExtractionDefinitionMapper;
+    @Mock
+    private JsonExtractionDefinitionMapper jsonExtractionDefinitionMapper;
     @Mock
     private TextExtractionDefinitionMapper textExtractionDefinitionMapper;
 
@@ -98,6 +104,20 @@ class ExtractionDefinitionMapperTest {
 
         final ImageExtractionDefinition result = assertInstanceOf(
                 ImageExtractionDefinition.class,
+                mapper.map(dto)
+        );
+
+        assertSame(expectedDefinition, result);
+    }
+
+    @Test
+    void shouldMapJsonExtractionDefinitionFromWriteDto() {
+        final WriteJsonExtractionConfigurationDto dto = mock();
+        final JsonExtractionDefinition expectedDefinition = mock();
+        when(jsonExtractionDefinitionMapper.map(dto)).thenReturn(expectedDefinition);
+
+        final JsonExtractionDefinition result = assertInstanceOf(
+                JsonExtractionDefinition.class,
                 mapper.map(dto)
         );
 
@@ -168,6 +188,20 @@ class ExtractionDefinitionMapperTest {
 
         final ReadImageExtractionConfigurationDto result = assertInstanceOf(
                 ReadImageExtractionConfigurationDto.class,
+                mapper.map(definition)
+        );
+
+        assertSame(expectedDto, result);
+    }
+
+    @Test
+    void shouldMapReadJsonConfigurationDtoFromExtractionDefinition() {
+        final JsonExtractionDefinition definition = mock();
+        final ReadJsonExtractionConfigurationDto expectedDto = mock();
+        when(jsonExtractionDefinitionMapper.map(definition)).thenReturn(expectedDto);
+
+        final ReadJsonExtractionConfigurationDto result = assertInstanceOf(
+                ReadJsonExtractionConfigurationDto.class,
                 mapper.map(definition)
         );
 

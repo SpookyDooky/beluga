@@ -6,6 +6,7 @@ import com.beluga.api.job.dto.write.extraction_configuration.attribute.WriteAttr
 import com.beluga.api.job.dto.write.extraction_configuration.description_list.WriteDescriptionListExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.description_list.WriteDescriptionListExtractionDataPointConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.html.WriteHtmlExtractionConfigurationDto;
+import com.beluga.api.job.dto.write.extraction_configuration.json.WriteJsonExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.image.WriteImageExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.text.WriteTextExtractionConfigurationDto;
 import jakarta.validation.ConstraintViolation;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingFormat.JSON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.instancio.Select.field;
 
@@ -174,6 +176,34 @@ class ValidFieldNamesValidatorTest {
                         .set(field(WriteTextExtractionConfigurationDto::getField), "product")
                         .create())
         );
+    }
+
+    /**
+     * JSON data points are only allowed in JSON jobs, so they can't be combined with the text data point used above.
+     */
+    @Test
+    void shouldValidateFieldNameOfJsonExtractionConfiguration() {
+        final WriteScrapingConfigurationDto scrapingConfiguration = Instancio.of(WriteScrapingConfigurationDto.class)
+                .set(field(WriteScrapingConfigurationDto::getFormat), JSON)
+                .set(field(WriteScrapingConfigurationDto::getItemSelector), "$.products[*]")
+                .set(field(WriteScrapingConfigurationDto::getDataPoints), List.of(
+                        Instancio.of(WriteJsonExtractionConfigurationDto.class)
+                                .set(field(WriteJsonExtractionConfigurationDto::getPath), "$.name")
+                                .set(field(WriteJsonExtractionConfigurationDto::getField), "product")
+                                .create(),
+                        Instancio.of(WriteJsonExtractionConfigurationDto.class)
+                                .set(field(WriteJsonExtractionConfigurationDto::getPath), "$.price")
+                                .set(field(WriteJsonExtractionConfigurationDto::getField), "product.price")
+                                .create()
+                ))
+                .create();
+
+        final Set<ConstraintViolation<WriteScrapingConfigurationDto>> violations = validator.validate(scrapingConfiguration);
+
+        assertThat(violations)
+                .singleElement()
+                .extracting(ConstraintViolation::getMessage)
+                .isEqualTo("Field name 'product' conflicts with nested field name 'product.price'.");
     }
 
     @ParameterizedTest

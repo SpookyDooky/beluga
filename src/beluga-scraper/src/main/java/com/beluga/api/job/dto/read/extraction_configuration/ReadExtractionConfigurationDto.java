@@ -4,6 +4,7 @@ import com.beluga.api.job.dto.read.extraction_configuration.attribute.ReadAttrib
 import com.beluga.api.job.dto.read.extraction_configuration.description_list.ReadDescriptionListExtractionConfigurationDto;
 import com.beluga.api.job.dto.read.extraction_configuration.html.ReadHtmlExtractionConfigurationDto;
 import com.beluga.api.job.dto.read.extraction_configuration.image.ReadImageExtractionConfigurationDto;
+import com.beluga.api.job.dto.read.extraction_configuration.json.ReadJsonExtractionConfigurationDto;
 import com.beluga.api.job.dto.read.extraction_configuration.text.ReadTextExtractionConfigurationDto;
 import com.beluga.model.job_definition.configuration.scraping_configuration.ExtractionType;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
@@ -19,6 +20,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = ReadDescriptionListExtractionConfigurationDto.class, name = "DESCRIPTION_LIST"),
         @JsonSubTypes.Type(value = ReadHtmlExtractionConfigurationDto.class, name = "HTML"),
         @JsonSubTypes.Type(value = ReadImageExtractionConfigurationDto.class, name = "IMAGE"),
+        @JsonSubTypes.Type(value = ReadJsonExtractionConfigurationDto.class, name = "JSON"),
         @JsonSubTypes.Type(value = ReadTextExtractionConfigurationDto.class, name = "TEXT"),
 })
 public abstract class ReadExtractionConfigurationDto {

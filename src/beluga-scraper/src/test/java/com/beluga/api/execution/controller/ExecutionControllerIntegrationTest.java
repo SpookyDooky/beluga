@@ -477,7 +477,7 @@ class ExecutionControllerIntegrationTest extends BaseIntegrationTest {
 
 	@TestTemplate
 	void shouldGet404ForRetrievingLatestExecutionIfJobDoesNotExist() throws Exception {
-		mvc.perform(get("/jobs/123/executions/latest"))
+		mvc.perform(get("/jobs/123456/executions/latest"))
 				.andExpect(status().isNotFound());
 	}
 

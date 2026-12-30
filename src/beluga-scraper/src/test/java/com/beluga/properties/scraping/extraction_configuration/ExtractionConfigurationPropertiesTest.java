@@ -15,6 +15,7 @@ class ExtractionConfigurationPropertiesTest {
                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                 .ignore(field(ExtractionConfigurationProperties::getHtml))
+                .ignore(field(ExtractionConfigurationProperties::getJson))
                 .ignore(field(ExtractionConfigurationProperties::getText))
                 .create();
 
@@ -28,6 +29,7 @@ class ExtractionConfigurationPropertiesTest {
                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                .ignore(field(ExtractionConfigurationProperties::getJson))
                 .ignore(field(ExtractionConfigurationProperties::getText))
                 .create();
 
@@ -42,6 +44,7 @@ class ExtractionConfigurationPropertiesTest {
                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                 .ignore(field(ExtractionConfigurationProperties::getHtml))
+                .ignore(field(ExtractionConfigurationProperties::getJson))
                 .create();
 
         assertThatThrownBy(properties::getConfiguredExtractionType)
