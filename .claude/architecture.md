@@ -198,6 +198,9 @@ JobDefinition ─1:1 (cascade ALL)─ ScrapingDefinition ─1:N (cascade ALL, or
 ActivityLog {timestamp, type, context: JSON}   (standalone)
 ```
 
+Extraction definitions and description list data points are loaded with `@OrderBy("id")`, so the API returns them in the
+order they were created. Without it, PostgreSQL returns them in any order.
+
 **Key behaviours**
 
 - **Latest execution:** "most recent execution" is `JobDefinition.executions.getFirst()`. `addExecution` uses `addFirst`

@@ -6,6 +6,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +33,7 @@ public class ScrapingDefinition {
 			mappedBy = "scrapingDefinition",
 			orphanRemoval = true
 	)
+	@OrderBy("id")
 	private final List<ExtractionDefinition> extractionDefinitions = new ArrayList<>();
 	
 	public Long getId() {

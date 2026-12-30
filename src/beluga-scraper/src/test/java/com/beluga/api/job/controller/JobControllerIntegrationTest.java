@@ -4,6 +4,8 @@ import com.beluga.api.job.dto.base.BaseJobDefinitionDto;
 import com.beluga.api.job.dto.read.ReadJobDefinitionDto;
 import com.beluga.api.job.dto.write.WriteJobDefinitionDto;
 import com.beluga.api.job.dto.write.WriteScrapingConfigurationDto;
+import com.beluga.api.job.dto.write.extraction_configuration.description_list.WriteDescriptionListExtractionConfigurationDto;
+import com.beluga.api.job.dto.write.extraction_configuration.description_list.WriteDescriptionListExtractionDataPointConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.json.WriteJsonExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.text.WriteTextExtractionConfigurationDto;
 import com.beluga.integration_test.BaseIntegrationTest;
@@ -11,6 +13,7 @@ import org.instancio.Instancio;
 import org.junit.jupiter.api.TestTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -41,6 +44,8 @@ public class JobControllerIntegrationTest extends BaseIntegrationTest {
 	private MockMvc mvc;
 	@Autowired
 	private ObjectMapper objectMapper;
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 	
 	@TestTemplate
 	void shouldCreateJob() throws Exception {
@@ -107,6 +112,72 @@ public class JobControllerIntegrationTest extends BaseIntegrationTest {
 				.andExpect(jsonPath("$.scraping.dataPoints[0].type", is("JSON")))
 				.andExpect(jsonPath("$.scraping.dataPoints[0].path", is("$.price")))
 				.andExpect(jsonPath("$.scraping.dataPoints[0].field", is("price")));
+	}
+	
+	@TestTemplate
+	void shouldGetDataPointsInOrderOfCreation() throws Exception {
+		final WriteJobDefinitionDto jobDefinition = Instancio.of(WriteJobDefinitionDto.class)
+				.set(field(WriteScrapingConfigurationDto::getDataPoints), List.of(
+						Instancio.create(WriteTextExtractionConfigurationDto.class),
+						Instancio.create(WriteTextExtractionConfigurationDto.class),
+						Instancio.create(WriteTextExtractionConfigurationDto.class)
+				))
+				.create();
+		
+		// Account for async application configuration
+		Thread.sleep(250);
+		
+		final MvcResult result = mvc.perform(post("/jobs")
+				.content(objectMapper.writeValueAsString(jobDefinition))
+				.contentType(APPLICATION_JSON)
+		).andExpect(status().isOk()).andReturn();
+		final JsonNode expectedJob = objectMapper.readTree(result.getResponse().getContentAsByteArray());
+		
+		// PostgreSQL moves an updated row, so without an explicit order it's returned last. Without table statistics the
+		// query plan can happen to sort by id, which hides that.
+		final long firstDataPointId = expectedJob.at("/scraping/dataPoints/0/id").asLong();
+		jdbcTemplate.update("update extraction_definition set scraping_definition_id = scraping_definition_id where id = ?", firstDataPointId);
+		jdbcTemplate.execute("analyze");
+		
+		final MvcResult actualResult = mvc.perform(get("/jobs/" + expectedJob.get("id").asLong()))
+				.andExpect(status().isOk())
+				.andReturn();
+		
+		assertEquals(expectedJob, objectMapper.readTree(actualResult.getResponse().getContentAsByteArray()));
+	}
+	
+	@TestTemplate
+	void shouldGetDescriptionListDataPointsInOrderOfCreation() throws Exception {
+		final WriteJobDefinitionDto jobDefinition = Instancio.of(WriteJobDefinitionDto.class)
+				.set(field(WriteScrapingConfigurationDto::getDataPoints), List.of(
+						Instancio.of(WriteDescriptionListExtractionConfigurationDto.class)
+								.set(field(WriteDescriptionListExtractionConfigurationDto::getDataPoints), List.of(
+										Instancio.create(WriteDescriptionListExtractionDataPointConfigurationDto.class),
+										Instancio.create(WriteDescriptionListExtractionDataPointConfigurationDto.class),
+										Instancio.create(WriteDescriptionListExtractionDataPointConfigurationDto.class)
+								))
+								.create()
+				))
+				.create();
+		
+		// Account for async application configuration
+		Thread.sleep(250);
+		
+		final MvcResult result = mvc.perform(post("/jobs")
+				.content(objectMapper.writeValueAsString(jobDefinition))
+				.contentType(APPLICATION_JSON)
+		).andExpect(status().isOk()).andReturn();
+		final JsonNode expectedJob = objectMapper.readTree(result.getResponse().getContentAsByteArray());
+		
+		// PostgreSQL moves an updated row, so without an explicit order it's returned last
+		final long firstDataPointId = expectedJob.at("/scraping/dataPoints/0/dataPoints/0/id").asLong();
+		jdbcTemplate.update("update description_list_extraction_data_point_definition set field = field where id = ?", firstDataPointId);
+		
+		final MvcResult actualResult = mvc.perform(get("/jobs/" + expectedJob.get("id").asLong()))
+				.andExpect(status().isOk())
+				.andReturn();
+		
+		assertEquals(expectedJob, objectMapper.readTree(actualResult.getResponse().getContentAsByteArray()));
 	}
 	
 	@TestTemplate

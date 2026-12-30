@@ -4,6 +4,7 @@ import com.beluga.model.job_definition.configuration.scraping_configuration.extr
 import jakarta.persistence.DiscriminatorValue;
 import jakarta.persistence.Entity;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 
 import java.util.List;
 
@@ -20,6 +21,7 @@ public class DescriptionListExtractionDefinition extends ExtractionDefinition {
             cascade = ALL,
             mappedBy = "descriptionListExtractionDefinition"
     )
+    @OrderBy("id")
     private List<DescriptionListExtractionDataPointDefinition> dataPoints;
 
     public DescriptionListExtractionDefinition() {
