@@ -46,8 +46,6 @@ it. Replacing a job also removes the records of its previous executions, and the
   * [HTML data point configuration](#html-data-point-configuration)
     * [beluga.jobs[].scraping.data-points[].html.selector](#belugajobsscrapingdata-pointshtmlselector)
     * [beluga.jobs[].scraping.data-points[].html.field](#belugajobsscrapingdata-pointshtmlfield)
-  * [Image data point configuration](#image-data-point-configuration)
-    * [beluga.jobs[].scraping.data-points[].image](#belugajobsscrapingdata-pointsimage)
   * [JSON data point configuration](#json-data-point-configuration)
     * [JSONPath syntax](#jsonpath-syntax)
     * [beluga.jobs[].scraping.data-points[].json.path](#belugajobsscrapingdata-pointsjsonpath)
@@ -128,14 +126,13 @@ format does not support fails startup.
 | [`attribute`](#attribute-data-point-configuration) | ✓ | |
 | [`description-list`](#description-list-data-point-configuration) | ✓ | |
 | [`html`](#html-data-point-configuration) | ✓ | |
-| [`image`](#image-data-point-configuration) | ✓ | |
 | [`json`](#json-data-point-configuration) | | ✓ |
 | [`text`](#text-data-point-configuration) | ✓ | |
 
 ### `beluga.jobs[].scraping.data-points[]`
 - **Type:** list
 - **Description:** The data to extract from each item. Each data point configures **exactly one** of the extraction
-  types below by setting its block: `attribute`, `description-list`, `html`, `image`, `json` or `text`. There is no
+  types below by setting its block: `attribute`, `description-list`, `html`, `json` or `text`. There is no
   separate `type` property. Configuring no block, or more than one block, in the same data point fails startup with a
   descriptive error.
 
@@ -193,12 +190,6 @@ Extracts the HTML of the selected element.
 - **Type:** string
 - **Required:** true
 - **Description:** Name of the property in the results
-
-## Image data point configuration
-
-### `beluga.jobs[].scraping.data-points[].image`
-- **Type:** empty block
-- **Description:** Extracts an image. It has no settings, so configure it as an empty block: `image: {}`
 
 ## JSON data point configuration
 Extracts a value from a JSON item. Only allowed, and required, when the format is `JSON`. The value keeps its JSON type
@@ -268,7 +259,6 @@ beluga:
           - html:
               selector: div.description
               field: description
-          - image: {}
           - description-list:
               selector: dl.specifications
               data-points:

@@ -344,7 +344,7 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
   | HTML | `element.select(selector).html()`: inner HTML of all matches, joined. |
   | ATTRIBUTE | `element.select(selector).attr(attribute)`: the first match that has the attribute, or `""`. |
   | DESCRIPTION_LIST | See the steps below. |
-  | IMAGE | **No-op**; returns `Map.of()`. Planned for v1.1. Nothing produces an `ImagePayload` today. |
+  | IMAGE | **No-op**; returns `Map.of()`. Planned for v1.2 (#234) and left out of the user documentation until then. Nothing produces an `ImagePayload` today. |
 
   DESCRIPTION_LIST works like this:
   1. If the selector matches more than one element, it throws and the task FAILS.

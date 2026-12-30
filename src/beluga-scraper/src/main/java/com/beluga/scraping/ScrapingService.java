@@ -236,7 +236,7 @@ public class ScrapingService {
     }
 
     /**
-     * Not implemented yet, this is scheduled to be implemented in v1.1
+     * Not implemented yet, this is scheduled to be implemented in v1.2
      */
     private Map<String, Object> extractData(final Element element,
                                             final ImageExtractionConfiguration extractionConfiguration) {
