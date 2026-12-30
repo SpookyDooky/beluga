@@ -53,24 +53,28 @@ class ExtractionConfigurationPropertiesValidationTest {
                         .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                         .ignore(field(ExtractionConfigurationProperties::getHtml))
                         .ignore(field(ExtractionConfigurationProperties::getImage))
+                        .ignore(field(ExtractionConfigurationProperties::getJson))
                         .ignore(field(ExtractionConfigurationProperties::getText))
                         .create(),
                 Instancio.of(ExtractionConfigurationProperties.class)
                         .ignore(field(ExtractionConfigurationProperties::getAttribute))
                         .ignore(field(ExtractionConfigurationProperties::getHtml))
                         .ignore(field(ExtractionConfigurationProperties::getImage))
+                        .ignore(field(ExtractionConfigurationProperties::getJson))
                         .ignore(field(ExtractionConfigurationProperties::getText))
                         .create(),
                 Instancio.of(ExtractionConfigurationProperties.class)
                         .ignore(field(ExtractionConfigurationProperties::getAttribute))
                         .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                         .ignore(field(ExtractionConfigurationProperties::getImage))
+                        .ignore(field(ExtractionConfigurationProperties::getJson))
                         .ignore(field(ExtractionConfigurationProperties::getText))
                         .create(),
                 Instancio.of(ExtractionConfigurationProperties.class)
                         .ignore(field(ExtractionConfigurationProperties::getAttribute))
                         .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                         .ignore(field(ExtractionConfigurationProperties::getHtml))
+                        .ignore(field(ExtractionConfigurationProperties::getJson))
                         .ignore(field(ExtractionConfigurationProperties::getText))
                         .create(),
                 Instancio.of(ExtractionConfigurationProperties.class)
@@ -78,6 +82,15 @@ class ExtractionConfigurationPropertiesValidationTest {
                         .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                         .ignore(field(ExtractionConfigurationProperties::getHtml))
                         .ignore(field(ExtractionConfigurationProperties::getImage))
+                        .ignore(field(ExtractionConfigurationProperties::getText))
+                        .set(field(JsonExtractionConfigurationProperties::getPath), "$.price")
+                        .create(),
+                Instancio.of(ExtractionConfigurationProperties.class)
+                        .ignore(field(ExtractionConfigurationProperties::getAttribute))
+                        .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
+                        .ignore(field(ExtractionConfigurationProperties::getHtml))
+                        .ignore(field(ExtractionConfigurationProperties::getImage))
+                        .ignore(field(ExtractionConfigurationProperties::getJson))
                         .create()
         ).map(Arguments::of);
     }
@@ -90,6 +103,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                         .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                         .ignore(field(ExtractionConfigurationProperties::getHtml))
                         .ignore(field(ExtractionConfigurationProperties::getImage))
+                        .ignore(field(ExtractionConfigurationProperties::getJson))
                         .ignore(field(ExtractionConfigurationProperties::getText))
                         .create();
 
@@ -98,7 +112,7 @@ class ExtractionConfigurationPropertiesValidationTest {
         assertThat(violations)
                 .singleElement()
                 .extracting(ConstraintViolation::getMessage)
-                .isEqualTo("Exactly one of [attribute, description-list, html, image, text] must be configured, but found: []");
+                .isEqualTo("Exactly one of [attribute, description-list, html, image, json, text] must be configured, but found: []");
     }
 
     @Test
@@ -108,6 +122,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                         .ignore(field(ExtractionConfigurationProperties::getAttribute))
                         .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                         .ignore(field(ExtractionConfigurationProperties::getImage))
+                        .ignore(field(ExtractionConfigurationProperties::getJson))
                         .create();
 
         final Set<ConstraintViolation<ExtractionConfigurationProperties>> violations = validator.validate(properties);
@@ -115,7 +130,7 @@ class ExtractionConfigurationPropertiesValidationTest {
         assertThat(violations)
                 .singleElement()
                 .extracting(ConstraintViolation::getMessage)
-                .isEqualTo("Exactly one of [attribute, description-list, html, image, text] must be configured, but found: [html, text]");
+                .isEqualTo("Exactly one of [attribute, description-list, html, image, json, text] must be configured, but found: [html, text]");
     }
 
     @ParameterizedTest
@@ -139,6 +154,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(AttributeExtractionConfigurationProperties::getSelector), null)
                                 .create(),
@@ -149,6 +165,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(AttributeExtractionConfigurationProperties::getField), " ")
                                 .create(),
@@ -159,6 +176,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(AttributeExtractionConfigurationProperties::getAttribute), "")
                                 .create(),
@@ -171,6 +189,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(DescriptionListExtractionConfigurationProperties::getSelector), " ")
                                 .create(),
@@ -181,6 +200,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(DescriptionListExtractionConfigurationProperties::getDataPoints), null)
                                 .create(),
@@ -191,6 +211,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(DescriptionListExtractionConfigurationProperties::getDataPoints), List.of())
                                 .create(),
@@ -201,6 +222,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(DescriptionListExtractionConfigurationProperties::getDataPoints), containingNull)
                                 .create(),
@@ -211,6 +233,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .withSetting(COLLECTION_MAX_SIZE, 1)
                                 .set(field(DescriptionListExtractionConfigurationDataPointProperties::getDtValue), null)
@@ -222,6 +245,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .withSetting(COLLECTION_MAX_SIZE, 1)
                                 .set(field(DescriptionListExtractionConfigurationDataPointProperties::getField), "")
@@ -235,6 +259,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(HtmlExtractionConfigurationProperties::getSelector), null)
                                 .create(),
@@ -245,10 +270,47 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getAttribute))
                                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .ignore(field(ExtractionConfigurationProperties::getText))
                                 .set(field(HtmlExtractionConfigurationProperties::getField), " ")
                                 .create(),
                         "html.field"
+                ),
+
+                // Json
+                Arguments.of(
+                        Instancio.of(ExtractionConfigurationProperties.class)
+                                .ignore(field(ExtractionConfigurationProperties::getAttribute))
+                                .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
+                                .ignore(field(ExtractionConfigurationProperties::getHtml))
+                                .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getText))
+                                .set(field(JsonExtractionConfigurationProperties::getPath), null)
+                                .create(),
+                        "json.path"
+                ),
+                Arguments.of(
+                        Instancio.of(ExtractionConfigurationProperties.class)
+                                .ignore(field(ExtractionConfigurationProperties::getAttribute))
+                                .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
+                                .ignore(field(ExtractionConfigurationProperties::getHtml))
+                                .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getText))
+                                .set(field(JsonExtractionConfigurationProperties::getPath), "price")
+                                .create(),
+                        "json.path"
+                ),
+                Arguments.of(
+                        Instancio.of(ExtractionConfigurationProperties.class)
+                                .ignore(field(ExtractionConfigurationProperties::getAttribute))
+                                .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
+                                .ignore(field(ExtractionConfigurationProperties::getHtml))
+                                .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getText))
+                                .set(field(JsonExtractionConfigurationProperties::getPath), "$.price")
+                                .set(field(JsonExtractionConfigurationProperties::getField), " ")
+                                .create(),
+                        "json.field"
                 ),
 
                 // Text
@@ -258,6 +320,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .set(field(TextExtractionConfigurationProperties::getSelector), "")
                                 .create(),
                         "text.selector"
@@ -268,6 +331,7 @@ class ExtractionConfigurationPropertiesValidationTest {
                                 .ignore(field(ExtractionConfigurationProperties::getDescriptionList))
                                 .ignore(field(ExtractionConfigurationProperties::getHtml))
                                 .ignore(field(ExtractionConfigurationProperties::getImage))
+                                .ignore(field(ExtractionConfigurationProperties::getJson))
                                 .set(field(TextExtractionConfigurationProperties::getField), null)
                                 .create(),
                         "text.field"

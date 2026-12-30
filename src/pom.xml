@@ -34,6 +34,10 @@
         <slf4j2-impl.version>2.24.3</slf4j2-impl.version>
         <jansi.version>2.4.3</jansi.version>
         <jetbrains-annotations.version>13.0</jetbrains-annotations.version>
+
+        <!-- Overrides the version of Spring Boot: Jackson 3 is supported since 3.0.0 -->
+        <json-path.version>3.0.0</json-path.version>
+
         <pmd.version>3.27.0</pmd.version>
         <checkstyle.version>3.6.0</checkstyle.version>
         <s3.version>2.59.16</s3.version>

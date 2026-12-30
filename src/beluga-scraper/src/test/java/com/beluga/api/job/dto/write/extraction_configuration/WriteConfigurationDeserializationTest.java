@@ -4,6 +4,7 @@ import com.beluga.api.job.dto.write.extraction_configuration.attribute.WriteAttr
 import com.beluga.api.job.dto.write.extraction_configuration.description_list.WriteDescriptionListExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.html.WriteHtmlExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.image.WriteImageExtractionConfigurationDto;
+import com.beluga.api.job.dto.write.extraction_configuration.json.WriteJsonExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.text.WriteTextExtractionConfigurationDto;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -35,6 +36,7 @@ class WriteConfigurationDeserializationTest {
                 Arguments.of("description_list_extraction_configuration.json", WriteDescriptionListExtractionConfigurationDto.class),
                 Arguments.of("html_extraction_configuration.json", WriteHtmlExtractionConfigurationDto.class),
                 Arguments.of("image_extraction_configuration.json", WriteImageExtractionConfigurationDto.class),
+                Arguments.of("json_extraction_configuration.json", WriteJsonExtractionConfigurationDto.class),
                 Arguments.of("text_extraction_configuration.json", WriteTextExtractionConfigurationDto.class)
         );
     }
