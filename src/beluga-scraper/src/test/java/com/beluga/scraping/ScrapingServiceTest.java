@@ -6,21 +6,26 @@ import com.beluga.execution.model.task.extraction_configuration.attribute.Attrib
 import com.beluga.execution.model.task.extraction_configuration.description_list.DescriptionListExtractionConfiguration;
 import com.beluga.execution.model.task.extraction_configuration.description_list.DescriptionListExtractionDataPointConfiguration;
 import com.beluga.execution.model.task.extraction_configuration.html.HtmlExtractionConfiguration;
+import com.beluga.execution.model.task.extraction_configuration.json.JsonExtractionConfiguration;
 import com.beluga.execution.model.task.extraction_configuration.text.TextExtractionConfiguration;
 import com.beluga.http.model.HttpResult;
 import com.beluga.http.service.HttpService;
 import com.beluga.logging.ContextLogger;
+import com.beluga.result_storage.json.config.ObjectMapperConfig;
+import com.beluga.scraping.config.JsonPathConfig;
 import com.beluga.scraping.model.ScrapingResult;
+import com.jayway.jsonpath.Configuration;
 import org.instancio.Instancio;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -29,14 +34,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import static com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingFormat.JSON;
 import static org.instancio.Select.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -59,8 +67,14 @@ class ScrapingServiceTest {
     @Mock
     private HttpService httpService;
 
-    @InjectMocks
     private ScrapingService scrapingService;
+
+    @BeforeEach
+    void setUp() {
+        final Configuration jsonPathConfiguration = new JsonPathConfig().jsonPathConfiguration(new ObjectMapperConfig().objectMapper());
+
+        scrapingService = new ScrapingService(logger, httpService, jsonPathConfiguration);
+    }
 
     @Test
     void shouldExtractAttribute() {
@@ -327,5 +341,431 @@ class ScrapingServiceTest {
         final ScrapingResult scrapingResult = scrapingService.scrape(URL, createScrapingConfiguration(extractionConfiguration));
 
         assertEquals("https://example.com/final/image.png", scrapingResult.getResult().getFirst().get("link"));
+    }
+
+    @Test
+    void shouldSelectOneItemPerArrayElementForJson() {
+        final String body = "{\"data\": {\"products\": [{\"name\": \"first\"}, {\"name\": \"second\"}]}}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.name")
+                .set(field(JsonExtractionConfiguration::getField), "name")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.data.products[*]")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(2, scrapingResult.getResult().size());
+        assertEquals("first", scrapingResult.getResult().get(0).get("name"));
+        assertEquals("second", scrapingResult.getResult().get(1).get("name"));
+    }
+
+    @Test
+    void shouldSelectObjectAsSingleItemForJson() {
+        final String body = "{\"product\": {\"name\": \"first\"}}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.name")
+                .set(field(JsonExtractionConfiguration::getField), "name")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.product")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(1, scrapingResult.getResult().size());
+        assertEquals("first", scrapingResult.getResult().getFirst().get("name"));
+    }
+
+    @Test
+    void shouldSelectElementsOfRootArrayForJson() {
+        final String body = "[\"first\", \"second\"]";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$")
+                .set(field(JsonExtractionConfiguration::getField), "name")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$[*]")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(2, scrapingResult.getResult().size());
+        assertEquals("first", scrapingResult.getResult().get(0).get("name"));
+        assertEquals("second", scrapingResult.getResult().get(1).get("name"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{}",
+            "{\"products\": null}"
+    })
+    void shouldReturnNoItemsWhenItemSelectorFindsNothingForJson(final String body) {
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.products")
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertTrue(scrapingResult.getResult().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"products\": \"text\"}",
+            "{\"products\": 1}",
+            "{\"products\": true}"
+    })
+    void shouldThrowWhenItemSelectorSelectsScalarForJson(final String body) {
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.products")
+                .create();
+
+        assertThrows(IllegalStateException.class, () -> scrapingService.scrape(URL, scrapingConfiguration));
+    }
+
+    @Test
+    void shouldSelectItemsAcrossNestedArraysForJson() {
+        final String body = "{\"categories\": [{\"products\": [{\"name\": \"first\"}]}, {\"products\": [{\"name\": \"second\"}]}]}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.name")
+                .set(field(JsonExtractionConfiguration::getField), "value")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.categories[*].products[*]")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(List.of(Map.of("value", "first"), Map.of("value", "second")), scrapingResult.getResult());
+    }
+
+    @Test
+    void shouldSelectArrayElementsThatAreArraysAsItemsForJson() {
+        final String body = "{\"rows\": [[\"first\", 1], [\"second\", 2]]}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$[0]")
+                .set(field(JsonExtractionConfiguration::getField), "value")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.rows[*]")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(List.of(Map.of("value", "first"), Map.of("value", "second")), scrapingResult.getResult());
+    }
+
+    @Test
+    void shouldExtractListWhenPathContainsWildcard() {
+        final String body = "[{\"tags\": [{\"name\": \"a\"}, {\"name\": \"b\"}]}, {\"tags\": [{\"name\": \"c\"}]}, {}]";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.tags[*].name")
+                .set(field(JsonExtractionConfiguration::getField), "value")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$[*]")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(List.of(Map.of("value", List.of("a", "b")), Map.of("value", List.of("c")), Map.of("value", List.of())), scrapingResult.getResult());
+    }
+
+    @Test
+    void shouldExtractResultOfJsonPathFunction() {
+        final String body = "[{\"tags\": [\"a\", \"b\"]}]";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.tags.length()")
+                .set(field(JsonExtractionConfiguration::getField), "value")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$[*]")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(List.of(Map.of("value", 2)), scrapingResult.getResult());
+    }
+
+    @Test
+    void shouldThrowWhenItemSelectorSelectsArrayWithoutWildcardForJson() {
+        final String body = "{\"products\": [{\"name\": \"first\"}]}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.products")
+                .create();
+
+        final IllegalStateException exception = assertThrows(IllegalStateException.class, () -> scrapingService.scrape(URL, scrapingConfiguration));
+        assertTrue(exception.getMessage().contains("'$.products[*]'"));
+    }
+
+    @Test
+    void shouldThrowWhenAllMatchesOfItemSelectorAreArraysForJson() {
+        final String body = "{\"groups\": [{\"products\": [{\"name\": \"first\"}]}, {\"products\": [{\"name\": \"second\"}]}]}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.groups[*].products")
+                .create();
+
+        final IllegalStateException exception = assertThrows(IllegalStateException.class, () -> scrapingService.scrape(URL, scrapingConfiguration));
+        assertTrue(exception.getMessage().contains("'$.groups[*].products[*]'"));
+    }
+
+    @Test
+    void shouldSkipMatchesThatAreNotObjectsForJson() {
+        final String body = "{\"groups\": [{\"product\": {\"name\": \"first\"}}, {\"product\": \"unknown\"}, {\"product\": null}, {\"product\": {\"name\": \"second\"}}]}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.name")
+                .set(field(JsonExtractionConfiguration::getField), "value")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$.groups[*].product")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(List.of(Map.of("value", "first"), Map.of("value", "second")), scrapingResult.getResult());
+        verify(logger).warn("Skipped 1 of 3 matches of item selector '$.groups[*].product' because they are not objects.");
+    }
+
+    @Test
+    void shouldKeepJsonTypeOfExtractedValues() {
+        final String body = "{\"text\": \"value\", \"integer\": 3, \"boolean\": true, \"array\": [\"a\", \"b\"], \"object\": {\"key\": \"value\"}, \"null\": null}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(
+                        Instancio.of(JsonExtractionConfiguration.class)
+                                .set(field(JsonExtractionConfiguration::getPath), "$.text")
+                                .set(field(JsonExtractionConfiguration::getField), "text")
+                                .create(),
+                        Instancio.of(JsonExtractionConfiguration.class)
+                                .set(field(JsonExtractionConfiguration::getPath), "$.integer")
+                                .set(field(JsonExtractionConfiguration::getField), "integer")
+                                .create(),
+                        Instancio.of(JsonExtractionConfiguration.class)
+                                .set(field(JsonExtractionConfiguration::getPath), "$.boolean")
+                                .set(field(JsonExtractionConfiguration::getField), "boolean")
+                                .create(),
+                        Instancio.of(JsonExtractionConfiguration.class)
+                                .set(field(JsonExtractionConfiguration::getPath), "$.array")
+                                .set(field(JsonExtractionConfiguration::getField), "array")
+                                .create(),
+                        Instancio.of(JsonExtractionConfiguration.class)
+                                .set(field(JsonExtractionConfiguration::getPath), "$.object")
+                                .set(field(JsonExtractionConfiguration::getField), "object")
+                                .create(),
+                        Instancio.of(JsonExtractionConfiguration.class)
+                                .set(field(JsonExtractionConfiguration::getPath), "$.null")
+                                .set(field(JsonExtractionConfiguration::getField), "null")
+                                .create()
+                ))
+                .create();
+
+        final Map<String, Object> result = scrapingService.scrape(URL, scrapingConfiguration).getResult().getFirst();
+
+        assertEquals("value", result.get("text"));
+        assertEquals(3, result.get("integer"));
+        assertEquals(true, result.get("boolean"));
+        assertEquals(List.of("a", "b"), result.get("array"));
+        assertEquals(Map.of("key", "value"), result.get("object"));
+        assertTrue(result.containsKey("null"));
+        assertNull(result.get("null"));
+    }
+
+    @Test
+    void shouldKeepExactValueOfDecimalNumbersForJson() {
+        final String body = "{\"price\": 19.990}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.price")
+                .set(field(JsonExtractionConfiguration::getField), "price")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(new BigDecimal("19.990"), scrapingResult.getResult().getFirst().get("price"));
+    }
+
+    @Test
+    void shouldSetFieldToNullWhenJsonPathIsNotFound() {
+        final String body = "{\"name\": \"first\"}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final JsonExtractionConfiguration extractionConfiguration = Instancio.of(JsonExtractionConfiguration.class)
+                .set(field(JsonExtractionConfiguration::getPath), "$.price")
+                .set(field(JsonExtractionConfiguration::getField), "price")
+                .create();
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of(extractionConfiguration))
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertTrue(scrapingResult.getResult().getFirst().containsKey("price"));
+        assertNull(scrapingResult.getResult().getFirst().get("price"));
+    }
+
+    @Test
+    void shouldUseReceivedBodyAsRawPageForJson() {
+        final String body = "{\n  \"name\": \"café\"\n}";
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of())
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(body, scrapingResult.getRawPage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "application/json",
+            "APPLICATION/JSON; charset=UTF-8",
+            "application/ld+json",
+            "application/vnd.api+json"
+    })
+    void shouldScrapeSupportedJsonContentType(final String contentType) {
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), contentType, null, "{}".getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of())
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(1, scrapingResult.getResult().size());
+    }
+
+    @Test
+    void shouldScrapeJsonWhenContentTypeIsMissing() {
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), null, null, "{}".getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .set(field(ScrapingConfiguration::getExtractionConfigurations), List.of())
+                .create();
+
+        final ScrapingResult scrapingResult = scrapingService.scrape(URL, scrapingConfiguration);
+
+        assertEquals(1, scrapingResult.getResult().size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "text/html",
+            "text/plain",
+            "application/jsonp",
+            "application/xml"
+    })
+    void shouldThrowWhenContentTypeIsNotJson(final String contentType) {
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), contentType, null, "{}".getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .create();
+
+        final IllegalStateException exception = assertThrows(IllegalStateException.class, () -> scrapingService.scrape(URL, scrapingConfiguration));
+        assertTrue(exception.getMessage().contains(contentType));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "",
+            "{",
+            "{\"name\": \"first\"} trailing",
+            "<html></html>"
+    })
+    void shouldThrowWhenJsonIsInvalid(final String body) {
+        final HttpResult httpResult = HttpResult.of(200, toUri(URL), "application/json", null, body.getBytes(StandardCharsets.UTF_8));
+        when(httpService.get(URL)).thenReturn(Optional.of(httpResult));
+
+        final ScrapingConfiguration scrapingConfiguration = Instancio.of(ScrapingConfiguration.class)
+                .set(field(ScrapingConfiguration::getFormat), JSON)
+                .set(field(ScrapingConfiguration::getItemSelector), "$")
+                .create();
+
+        assertThrows(IllegalStateException.class, () -> scrapingService.scrape(URL, scrapingConfiguration));
     }
 }

@@ -107,8 +107,8 @@ Configure either `urls` or `url-file`. When `urls` contains at least one URL, `u
   - `JSON`: a [JSONPath](#jsonpath-syntax) such as `$.data.products[*]`. Every match is an item, so end the
     path with `[*]` to get one item per array element. A path to an object, such as `$` for the whole response, gives
     one item. A missing or `null` value gives no items.
-- **Constraints:** Must not be blank, and must be a valid JSONPath for `JSON`. A JSON job fails a task when
-  an item selector that doesn't end with `[*]` selects anything other than an object.
+- **Constraints:** Must not be blank, and must be a valid JSONPath for `JSON`. When it doesn't end with `[*]`, matches
+  that aren't objects are skipped with a warning in the log, and the task fails if none of the matches are objects.
 
 ### `beluga.jobs[].scraping.store-source`
 - **Type:** boolean

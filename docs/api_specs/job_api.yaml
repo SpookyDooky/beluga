@@ -217,8 +217,9 @@ components:
           example: main#content
           description: >
             Must not be empty. For `HTML`, a CSS selector. For `JSON`, a JSONPath such as `$.data.products[*]`,
-            starting with `$`, where every match is an item. A path that
-            doesn't end with `[*]` must select an object.
+            starting with `$`, where every match is an item. When the path
+            doesn't end with `[*]`, matches that aren't objects are skipped, and the task fails if none of the matches
+            are objects.
         storeSource:
           type: boolean
           default: true

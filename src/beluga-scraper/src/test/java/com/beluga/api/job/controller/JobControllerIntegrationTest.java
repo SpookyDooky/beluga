@@ -4,6 +4,7 @@ import com.beluga.api.job.dto.base.BaseJobDefinitionDto;
 import com.beluga.api.job.dto.read.ReadJobDefinitionDto;
 import com.beluga.api.job.dto.write.WriteJobDefinitionDto;
 import com.beluga.api.job.dto.write.WriteScrapingConfigurationDto;
+import com.beluga.api.job.dto.write.extraction_configuration.json.WriteJsonExtractionConfigurationDto;
 import com.beluga.api.job.dto.write.extraction_configuration.text.WriteTextExtractionConfigurationDto;
 import com.beluga.integration_test.BaseIntegrationTest;
 import org.instancio.Instancio;
@@ -17,6 +18,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
+import static com.beluga.model.job_definition.configuration.scraping_configuration.ScrapingFormat.JSON;
 import static org.hamcrest.CoreMatchers.hasItem;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.isA;
@@ -73,6 +75,38 @@ public class JobControllerIntegrationTest extends BaseIntegrationTest {
 				.andReturn().getResponse().getContentAsByteArray();
 		
 		assertArrayEquals(expectedContent, actualContent);
+	}
+	
+	@TestTemplate
+	void shouldGetJsonJob() throws Exception {
+		final WriteJobDefinitionDto jobDefinition = Instancio.of(WriteJobDefinitionDto.class)
+				.set(field(WriteScrapingConfigurationDto::getFormat), JSON)
+				.set(field(WriteScrapingConfigurationDto::getItemSelector), "$")
+				.set(field(WriteScrapingConfigurationDto::getDataPoints), List.of(
+						Instancio.of(WriteJsonExtractionConfigurationDto.class)
+								.set(field(WriteJsonExtractionConfigurationDto::getPath), "$.price")
+								.set(field(WriteJsonExtractionConfigurationDto::getField), "price")
+								.create()
+				))
+				.create();
+		
+		// Account for async application configuration
+		Thread.sleep(250);
+		
+		final MvcResult result = mvc.perform(post("/jobs")
+				.content(objectMapper.writeValueAsString(jobDefinition))
+				.contentType(APPLICATION_JSON)
+		).andExpect(status().isOk()).andReturn();
+		
+		final ReadJobDefinitionDto createdJob = objectMapper.readValue(result.getResponse().getContentAsByteArray(), ReadJobDefinitionDto.class);
+		
+		mvc.perform(get("/jobs/" + createdJob.getId()))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.scraping.format", is("JSON")))
+				.andExpect(jsonPath("$.scraping.itemSelector", is("$")))
+				.andExpect(jsonPath("$.scraping.dataPoints[0].type", is("JSON")))
+				.andExpect(jsonPath("$.scraping.dataPoints[0].path", is("$.price")))
+				.andExpect(jsonPath("$.scraping.dataPoints[0].field", is("price")));
 	}
 	
 	@TestTemplate

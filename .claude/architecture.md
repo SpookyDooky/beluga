@@ -126,7 +126,7 @@ calls ([§4.3](#43-execution-event-driven)).
 | `execution/service/job` | `JobExecutorService` (claiming, dispatch and completion), `JobEventHandler` (job status), `JobScheduler` (restart recovery). |
 | `execution/service/worker` | `Worker` (one task per async call); `rate_limiting/JitterRateLimiter`. |
 | `execution/event/**` | Job, task and task-result events ([§4.4](#44-event-catalogue)). |
-| `scraping` | `ScrapingService` (extraction), `model/ScrapingResult`, and `validation` with `@ValidJsonPath`, which the API DTOs and the properties share. |
+| `scraping` | `ScrapingService` (extraction), `config/JsonPathConfig` (the Jayway `Configuration` bean), `model/ScrapingResult`, and `validation` with `@ValidJsonPath`, which the API DTOs and the properties share. |
 | `http` | `service/HttpService`: HTTP fetch with jsoup plus `RequestActivity` events. `model/HttpResult`: the response (status, final URI, content type, body). |
 | `result_storage` | `ResultStorageService`, `ResultDataStoreProvider` (abstract), `NamespaceFactory`, `json/` (JSON plus dotted-key nesting), `file_system/`, `s3/`, `config/conditionals` (`@IsFileSystemResultStorage`, `@IsS3ResultStorage`). |
 | `activity_logging` | Activity events and the `activity_log` table. The subpackage is spelled **`activitiy`**; don't "fix" it piecemeal. |
@@ -359,13 +359,15 @@ ActivityLog {timestamp, type, context: JSON}   (standalone)
 - **JSON format** (`scrapeJson`):
   - Accepted content types are `application/json`, `application/*+json`, or no `Content-Type`. Anything else, an empty
     body or invalid JSON (trailing content included) throws `IllegalStateException`, so the task FAILS.
-  - The body is parsed by a `JsonMapper` owned by `ScrapingService`, with `USE_BIG_DECIMAL_FOR_FLOATS` so decimals keep
-    their exact value. It is not the Spring `ObjectMapper` bean, which writes results.
+  - The body is parsed and values are converted through the Jayway `Configuration` bean from `JsonPathConfig`. Its mapper
+    is a copy of the Spring `ObjectMapper` bean with `USE_BIG_DECIMAL_FOR_FLOATS`, so decimals keep their exact value.
+    The shared bean deliberately doesn't enable that flag.
   - Paths are compiled and read by Jayway JsonPath with its Jackson 3 provider. `json-path.version` in the parent POM
     overrides the version of Spring Boot, because Jackson 3 is only supported since 3.0.0. `JsonPathValidator` requires
     the leading `$`, which the library would otherwise add itself.
   - Every match of `itemSelector` is one item. Elements selected by a trailing `[*]` are used as they are. Without it,
-    matches must be objects: missing or `null` gives no items, and an array or a scalar throws.
+    missing or `null` gives no items, and matches that aren't objects are skipped with a warning. It throws when none of
+    the matches are objects, which usually means a forgotten `[*]`.
   - Each JSON data point stores its value converted to plain Java values (`Map`, `List`, `String`, number, `Boolean`). A
     path that isn't definite (a wildcard, for example) always gives a `List`; otherwise a missing value is stored as `null`.
   - The raw page is the received body decoded with the response charset (UTF-8 when there is none), not re-serialized.
